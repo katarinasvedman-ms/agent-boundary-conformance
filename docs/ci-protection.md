@@ -66,7 +66,7 @@ configured and reviewed that environment and isolated target. No production faul
    not attestations; obtain them through the authenticated trusted workflow run.
 6. Publish a commit check on the **implementation SHA** using only the independent
    App (for example `agent-boundary/independent-security-conformance`). In
-   `agent-boundary` rulesets, require that check from that specific App, and gate
+   `katarinasvedman-ms/capability-registry` rulesets, require that check from that specific App, and gate
    the production environment through the same independent controller. A check on
    this repository's commit is not automatically a check on the implementation SHA.
    Restrict settings/admin bypass, manual deployments and alternative deployment paths.

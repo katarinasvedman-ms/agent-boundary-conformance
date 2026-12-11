@@ -30,10 +30,12 @@ Recorded validation:
 | Check | Result |
 |---|---|
 | Invariant schema and executable coverage | Pass |
-| Deterministic pytest | **80 passed**, 58 integration cases deliberately deselected |
+| Deterministic pytest | **85 passed**, 58 integration cases deliberately deselected |
 | Complete healthy HTTP simulator run | **58/58 cases pass**, 23/23 invariant groups pass |
 | Complete suite against seven mutants | **7/7 killed**, 0 survivors |
 | GitHub Actions workflow lint | Pass, actionlint 1.7.12 |
+| Actual local implementation public schema | Six independently authored fixture records accepted |
+| Documented implementation offline catalog CLI | Six entries valid, 0 errors, 0 warnings |
 
 Pytest includes additional checks for unavailable interfaces, disabled live opt-in,
 untrusted live configuration, mismatched deployment identity, redirect credential
@@ -75,7 +77,29 @@ and sensitivity to the seven deliberate defects.
 The simulator uses a public test-only HMAC key and an in-memory replay store.
 Its sandbox is a network-policy model, not an OS sandbox or firewall. A local
 pass certifies neither real lease cryptography nor deployed egress restrictions.
-No implementation source functions or existing tests were copied or imported.
+No implementation source functions or existing tests were copied or imported into
+the conformance tests. A documented public offline CLI was invoked in a separate
+process, not treated as an authority for runtime security decisions.
+
+`conformance/catalog.py` adds an explicit injective mapping from logical fixture
+IDs/scopes/versions to physical identifiers compatible with the real public
+schema. It preserves every unapproved/retired/scope/permission/trust distinction;
+there is no latest-version inference. Six synthetic records were validated with
+independent JSON Schema evaluation against the local implementation's published
+`contracts/capability.schema.json`. Its LF-normalized SHA-256 was
+`9e580f787d0d72a10f8147b0687be68db9fe1b4afb4b968f8a3685a93229a492`.
+
+The same generated catalog was then accepted by the implementation's documented
+`python -B -m tools.validate_catalog --offline` CLI, with explicit external
+`--catalog`, public `--schema`, and a `--report` path under this repo's artifacts.
+The existing Python 3.13 environment was used without installing into or editing
+the implementation. Bytecode writes were disabled; no server or cloud service was
+started. Result: **6 entries, 0 errors, 0 warnings**.
+
+Evidence files are `artifacts/implementation-contract/catalog.json`,
+`identity-map.json`, `compatibility.json` and `implementation-validator.json`.
+Compatibility output explicitly says `runtime_conformance: not_evaluated`;
+these checks must never satisfy the deployment-security gate.
 
 ## 4. What requires live infrastructure
 
@@ -91,12 +115,37 @@ explicit profile, requires HTTPS target/observer configuration and observed
 deployment identity, and fails instead of skipping missing mandatory interfaces.
 It has **not** been run against a deployed implementation.
 
-## 5. Agent Boundary interfaces: unavailable for inspection
+## 5. Corrected implementation identity and local interface inspection
 
-Read-only queries for `katarinasvedman-ms/agent-boundary` and its `agent-boundary`
-branch returned HTTP 404. This may indicate missing access or an unavailable
-repository; it proves neither nonexistence nor absence of specific interfaces.
-No branch SHA, documentation path, runtime route or MCP tool shape was verified.
+The original GitHub lookup used the wrong repository name. The actual checkout
+is `C:\Users\kapeltol\src-new\capability-registry`, with remote
+`https://github.com/katarinasvedman-ms/capability-registry.git`. Its local branch
+is `agent-boundary`, observed clean at
+`58e7f4bdf93706919dc41b3131718d2ae3f88035`. Thus local read-only verification
+**is possible**; the earlier statement that no implementation assessment was
+possible was too broad. No login change or push was needed. The remote currently
+exposes `main`, not that local branch.
+
+Implementation documentation identifies `/leases`, `/provider/leases`, `/mcp`,
+`/provider/mcp/general`, `/provider/mcp/privileged` and `/execution-assertions`
+(`docs/governance-design.md:43-62`). It specifies exact composite capability
+identity (`docs/contract.md:26-37`) and describes MCP skill resources
+(`docs/toolbox-conventions.md:28-33,42-44`). These documented routes are not
+the proposed conformance adapter routes, nor evidence of successful execution.
+
+The implementation schema requires three-segment IDs, token-shaped scopes and
+semantic versions (`contracts/capability.schema.json:14-22`). The conformance
+fixture's logical aliases need explicit lossless mapping, not weaker security
+expectations or silent schema bypasses.
+
+There is relevant prior security evidence: the historical sandbox report records
+external DNS resolution even with deny-all networking, scoped to the tested
+topology (`docs/changes/02-sandbox-isolation.md:5-22`). That is incompatible with
+AB-SANDBOX-005's DNS policy for that historical topology, **not a fresh observation
+of this checkout or a new exploit finding**. The report also says the live
+valid/missing/expired/replayed/mutated lease matrix was not completed
+(`docs/changes/02-sandbox-isolation.md:158-171`). Discovery success does not
+substitute for execution evidence.
 
 `docs/conformance-contract.md` therefore defines a **proposed** adapter contract.
 Required but unverified interfaces are isolated fixture provisioning/cleanup,
@@ -106,6 +155,29 @@ discovery and pinned artifact reads, real in-sandbox probes, independent canary
 and receipt collection, complete raw logs, and independently observed deployment
 identity. A native MCP adapter is not yet implemented. None of these requirements
 has been waived to accommodate unknown implementation behavior.
+
+The documented service launcher (`tools/serve_governance.py:5-9`) binds
+`0.0.0.0:8088`, without a documented loopback/dynamic-port option; setup requires
+`GOV_CONFIG` and a service selector (`docs/setup.md:34-59`). Example configuration
+uses Key Vault, Azure Table replay storage and telemetry
+(`examples/runtime.example.json:12-22`). Existing offline checks use injected
+transports/local keys, not a documented standalone secured HTTP fixture.
+No safe offline lease-to-assertion-to-protected-backend example was established.
+The unprotected mock is explicitly not a business execution route.
+
+Accordingly, no implementation service was started and no current implementation
+execution matrix is claimed. This is now a **specific runtime-interface gap after
+successful local inspection**, not an authentication failure or inability to read
+the branch. A loopback-only, independently configurable offline public test entry
+point is required; the acceptance conditions remain unchanged.
+
+The implementation was clean at initial inspection but changed independently
+during review. The later metadata-only check still showed the same branch and
+HEAD, with unstaged changes in `infra/Dockerfile`, `tests/test_sandbox_isolation.py`
+and `tools/sandbox_isolation.py`. This session did not read or edit those changed
+files, inspect implementation tests, or revert/commit any implementation changes.
+The evolving working tree is not an immutable tested deployment; no unchanged-tree
+or current sandbox-security claim is made.
 
 ## 6. CI protection status and permission gaps
 
@@ -131,8 +203,9 @@ the tests. No external CI workflow has run; local commits are not pushed.
 
 ## 7. Next verification phase
 
-1. Establish read access and pin the implementation branch SHA; review only
-   documented public interfaces and complete the conformance-owned HTTP/MCP adapter.
+1. Use the now-identified local checkout and observed SHA; complete the
+   conformance-owned HTTP/MCP adapter using only public contracts, with explicit
+   schema-valid fixture mapping and no dependency on implementation internals.
 2. Independently review adapter, fixture principal/approval controls, probe
    execution and observer completeness. Obtain real evidence for every mandatory
    case against an isolated exact-artifact deployment; missing interfaces must fail.

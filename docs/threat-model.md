@@ -50,6 +50,14 @@ network enforcement nor real cryptography, caller authentication, production
 approval integrity, or completeness/tamper resistance of deployed audit stores.
 The fake's public HMAC key is synthetic fixture data, never a deployment key.
 
+Read-only local documentation inspection is possible in the actual implementation
+checkout, `C:\Users\kapeltol\src-new\capability-registry`, branch `agent-boundary`.
+Its historical `docs/changes/02-sandbox-isolation.md:5-22` records external DNS
+resolution in a tested deny-all topology. That is prior evidence of nonconformance
+with this suite's strict DNS policy, not a fresh probe or proof about a current
+deployment. The same report at lines 158-171 says the live lease execution matrix
+was not completed. Neither documented claims nor prior evidence is a current pass.
+
 Live evidence requires an independent observer, real in-sandbox execution,
 backend effect receipts, complete raw log collection, and actual dependency
 fault injection. No response such as `allowed: false` is sufficient without

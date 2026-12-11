@@ -1,10 +1,40 @@
 # Proposed black-box conformance contract, version 1
 
-**Compatibility unverified.** On 2026-12-11, reads of
-`katarinasvedman-ms/agent-boundary` and its `agent-boundary` branch returned 404.
-Neither documentation paths, public API shapes nor commit identity were available.
-A 404 does not establish that the repository or interfaces do not exist.
-These are required verification interfaces, not claims about existing endpoints.
+**Full compatibility unverified; local implementation documentation inspected.**
+The actual implementation is `katarinasvedman-ms/capability-registry`, checked out
+at `C:\Users\kapeltol\src-new\capability-registry` on local branch `agent-boundary`.
+The observed clean HEAD was `58e7f4bdf93706919dc41b3131718d2ae3f88035`.
+Earlier GitHub 404s used the wrong repository name and a branch not pushed to
+that remote; they were not evidence that local verification was impossible.
+The `/v1` and `/conformance/v1` routes below are conformance adapter requirements,
+not claims that the implementation already provides those exact endpoints.
+
+## Observed implementation surfaces
+
+Paths and lines in this table refer to the read-only implementation checkout.
+These are documented contracts, not proof of running endpoint behavior.
+
+| Surface | Documented route or contract | Source |
+|---|---|---|
+| Issuance | `/leases`, `/provider/leases`; synthetic `approved` is not production approval authority | `docs/governance-design.md:59-62` |
+| Execution | `/mcp`, `/provider/mcp/general`, `/provider/mcp/privileged`; `_capability_lease` reserved argument | `docs/governance-design.md:43-62` |
+| Assertion | `/execution-assertions`; separate assertion, maximum 30 seconds; backend also requires matching lease | `docs/governance-design.md:53-57` |
+| Registry identity | Exact `(id, scope, version)` and `candidate_keys`, no inferred scope/latest | `docs/contract.md:26-37` |
+| Skill MCP transport | `resources/read` and `skill://index.json` | `docs/toolbox-conventions.md:28-33,42-44` |
+| Selection rationale | `selection_rationale`, not a complete authorization evidence export | `docs/contract.md:73-77` |
+
+The implementation capability schema (`contracts/capability.schema.json:14-22`)
+requires three-segment IDs, token-shaped scopes and semantic versions. The logical
+fixture values below are transport-neutral aliases, not records to insert verbatim
+into that schema. A conformance-owned adapter must publish an explicit, one-to-one
+mapping to schema-valid fixture IDs/scopes/versions, preserving every distinction.
+It must not merge identities, broaden grants, infer latest, or change authorization
+expectations to accommodate the implementation.
+
+`conformance/catalog.py` now owns that explicit fixture identity mapping and six
+synthetic records. Both the actual public JSON Schema and the documented offline
+`tools.validate_catalog` CLI accepted them (0 errors, 0 warnings). This validates
+fixture compatibility only; no runtime translation or security pass is implied.
 
 ## Independence and transport
 
@@ -40,7 +70,8 @@ mapped only to operator-owned endpoints, never arbitrary internet targets.
 replay and observer state. `POST /conformance/v1/close {}` returns 200 and removes
 the fixture and restores faults. Cleanup failure fails the case.
 
-Session provisioning installs these exact independent fixture inputs:
+Session provisioning installs these exact logical fixture inputs. Physical
+identifiers may differ only through the explicit one-to-one schema mapping above:
 
 | Capability | State | Scope | Permission | Trust |
 |---|---|---|---|---|
@@ -179,10 +210,34 @@ exception types, never response bodies or credentials.
 
 ## Missing-interface policy
 
-All above implementation and observer interfaces remain **unverified**, not
-confirmed absent. In particular: authentic principal mapping; approval and time
+The normalized runtime/control routes and independent observer interfaces remain
+**unverified**, not confirmed absent. In particular: authentic principal mapping; approval and time
 fixtures; dependency fault controls; real verifier-to-backend assertion route;
 preselection evidence; immutable artifact reads; in-sandbox probe runner; owned
 network/DNS canaries; complete raw log export; independent receipt/decision
 correlation; and actual deployment identity. Without these, Phase 1 cannot certify
 the implementation. Adding a fixture must not change the acceptance criteria.
+
+## Local execution prerequisites
+
+The local checkout documentation does not currently establish a supported offline,
+loopback-only secured HTTP server. The documented launcher is
+`.\.venv-maf\Scripts\python.exe -m tools.serve_governance`
+(`docs/setup.md:34-59`). Its public launcher binds `0.0.0.0:8088`, with no host or
+dynamic-port option (`tools/serve_governance.py:5-9`). The example runtime config
+names Key Vault, Azure Table replay storage, telemetry and service URLs
+(`examples/runtime.example.json:12-22`); synthetic bindings use placeholder Azure
+destinations (`catalog/example-bindings.json:42-69`).
+
+Neither the presence of `.venv-maf` packages nor offline unit-test fixtures
+establishes a safe standalone server contract. Do not start the all-interface
+launcher, reuse an unknown running service, inject implementation test helpers,
+or reconstruct signing/verifier internals to obtain a passing local result.
+The unprotected synthetic `/mcp` fixture is not a protected execution boundary
+(`mocks/README.md:7-12`).
+
+To enable genuine offline execution, the implementation needs a documented public
+entry point with loopback/dynamic-port binding, explicit local authentication and
+approval fixtures, local signing keys, isolated replay storage and backend, disabled
+outbound/cloud telemetry, and all writes confined outside the implementation tree.
+This is a required interface description, not a command claimed to exist.

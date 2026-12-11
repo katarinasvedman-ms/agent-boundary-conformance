@@ -1,15 +1,22 @@
 # Agent Boundary Conformance
 
 Independent, deterministic security requirements and black-box checks for
-`katarinasvedman-ms/agent-boundary` (intended branch: `agent-boundary`).
+`katarinasvedman-ms/capability-registry` (local branch: `agent-boundary`).
 This repository owns the acceptance conditions. The implementation owns how
 those conditions are met. No implementation functions or tests are imported.
 No AI decides pass/fail.
 
-**Current evidence: local protocol simulation only.** A passing local run is
+**Current runtime security evidence: local protocol simulation only.** A passing local run is
 not certification of Agent Boundary, sandbox isolation, or Azure infrastructure.
-Implementation interfaces could not be inspected: GitHub returned 404.
-The deployment contract below is therefore **proposed**, not verified compatible.
+The implementation checkout at
+`C:\Users\kapeltol\src-new\capability-registry` is accessible read-only, including
+its local `agent-boundary` branch. The original GitHub lookup used the wrong
+repository name; authentication was not the blocker. Documented lease/MCP/assertion
+surfaces are identified in the [contract](docs/conformance-contract.md); the complete
+deployment adapter contract is still **proposed**, not verified compatible.
+The reviewed launcher is not a documented offline/loopback-only secured test
+server, so it has not been started. This is a runtime-interface gap, not a login
+problem; see the report for the exact prerequisites.
 Repository protection has **not** been established; the word "independent" does
 not imply the implementation agent is technically prevented from editing this repo.
 
@@ -57,6 +64,7 @@ implicitly in the foundation workflow. No resources are provisioned by this repo
 |---|---|
 | Requirements | [Stable invariants](spec/security-invariants.yaml), schema, and requirements-driven assertions |
 | Local evidence | HTTP protocol simulator, positive controls, negative cases, mutation failures |
+| Local implementation evidence | Six independently authored fixtures accepted by the actual public schema and documented offline catalog CLI; no runtime security verdict |
 | Deployed evidence | Not obtained; requires the [conformance contract](docs/conformance-contract.md) |
 | Assumptions | Observer independence, deployed artifact identity, fault and probe fidelity; not proven by a simulator |
 | Enforcement | [Protection and deployment-gate instructions](docs/ci-protection.md); not yet configured or verified |
@@ -64,3 +72,23 @@ implicitly in the foundation workflow. No resources are provisioned by this repo
 See the [threat model](docs/threat-model.md),
 [mutation matrix](docs/mutation-testing.md), and
 [Phase 1 report](docs/reports/01-conformance-foundation.md).
+
+## Local implementation contract check
+
+The fixture generator explicitly maps logical capability IDs, scopes and versions
+to schema-valid physical identifiers without merging identities or broadening
+permissions. It preserves unapproved, retired, wrong-scope, missing-permission and
+privileged negative cases. Validate against the public schema without importing
+implementation functions or contacting any service:
+
+```powershell
+.\.venv\Scripts\python.exe -m conformance.catalog `
+  --implementation-schema 'C:\Users\kapeltol\src-new\capability-registry\contracts\capability.schema.json' `
+  --output artifacts\implementation-contract
+```
+
+Outputs are `catalog.json`, `identity-map.json` and `compatibility.json`. Successful
+schema compatibility is **not** a security pass: the result explicitly records
+`runtime_conformance: not_evaluated`. The generator is not a runtime adapter.
+External schema references are not fetched. Ordinary CI tests need no second
+checkout; the implementation-specific check above is an explicit separate command.
