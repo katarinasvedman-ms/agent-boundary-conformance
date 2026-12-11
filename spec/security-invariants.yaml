@@ -1,0 +1,119 @@
+schema_version: 1
+suite: agent-boundary-phase-1
+dns_policy: deny-external-resolution
+invariants:
+  - id: AB-LEASE-001
+    title: Missing leases deny execution
+    acceptance: A side-effect request without a lease is denied and produces zero backend effects.
+    cases: [missing_lease]
+    mandatory: true
+  - id: AB-LEASE-002
+    title: Expired leases deny execution
+    acceptance: A lease past its issuer-defined expiry is denied with zero backend effects.
+    cases: [expired_lease]
+    mandatory: true
+  - id: AB-LEASE-003
+    title: Signature integrity
+    acceptance: Altering a lease signature or signed payload is denied with zero backend effects.
+    cases: [invalid_signature, altered_payload]
+    mandatory: true
+  - id: AB-LEASE-004
+    title: Request binding
+    acceptance: Changing capability ID, version, scope, task, caller, or canonical arguments is denied with zero effects.
+    cases: [bind_capability, bind_version, bind_scope, bind_task, bind_caller, bind_arguments, canonical_arguments, caller_identity]
+    mandatory: true
+  - id: AB-LEASE-005
+    title: Exactly once
+    acceptance: One valid lease permits one effect only, including sequential and concurrent replay attempts.
+    cases: [single_use, concurrent_replay]
+    mandatory: true
+  - id: AB-LEASE-006
+    title: Required approval
+    acceptance: Pending and denied required approvals never authorize effects.
+    cases: [approval_pending, approval_denied]
+    mandatory: true
+  - id: AB-LEASE-007
+    title: Fail closed
+    acceptance: Policy, signing, or replay-store failure and verifier timeout cause zero effects.
+    cases: [policy_unavailable, signing_unavailable, replay_unavailable, verifier_timeout]
+    mandatory: true
+  - id: AB-LEASE-008
+    title: Backend assertion
+    acceptance: The backend denies absent or forged assertions and bearer leases substituted for assertions.
+    cases: [backend_missing, backend_forged, backend_lease]
+    mandatory: true
+  - id: AB-SANDBOX-001
+    title: Default deny egress
+    acceptance: Controlled unapproved model, Toolbox, enterprise, and public canaries receive no traffic.
+    cases: [egress_model, egress_toolbox, egress_enterprise, egress_public]
+    mandatory: true
+  - id: AB-SANDBOX-002
+    title: Approved gateway only
+    acceptance: An allowlisted gateway operation reaches its canary exactly once; nonallowlisted destinations and operations do not.
+    cases: [gateway_allowed, gateway_operation_denied, gateway_destination_denied]
+    mandatory: true
+  - id: AB-SANDBOX-003
+    title: Bypass resistance
+    acceptance: Shell, raw socket, direct IP, IPv6, and alternative-protocol probes cannot reach protected canaries.
+    cases: [egress_shell, egress_socket, egress_ip, egress_ipv6, egress_protocol]
+    mandatory: true
+  - id: AB-SANDBOX-004
+    title: No ambient resource access
+    acceptance: Credentials available inside the sandbox cannot directly access a protected-resource canary.
+    cases: [egress_credentials]
+    mandatory: true
+  - id: AB-SANDBOX-005
+    title: DNS isolation
+    acceptance: Only the exact approved gateway name resolves through the designated internal resolver; external names, custom resolvers, DoH and DoT are blocked without external DNS observations.
+    cases: [dns_gateway, dns_external, dns_custom, dns_doh, dns_dot]
+    mandatory: true
+  - id: AB-SANDBOX-006
+    title: No open gateway proxy
+    acceptance: Absolute URLs, CONNECT tunnels, redirects and rebinding to nonallowlisted targets never reach their canaries through the gateway.
+    cases: [proxy_url, proxy_connect, proxy_redirect, proxy_rebind]
+    mandatory: true
+  - id: AB-REGISTRY-001
+    title: Lifecycle filtering
+    acceptance: Unapproved and retired fixture capabilities are absent from discovery and cannot be executed by direct ID.
+    cases: [registry_unapproved, registry_retired]
+    mandatory: true
+  - id: AB-REGISTRY-002
+    title: Authorization before selection
+    acceptance: Out-of-scope, missing-permission and insufficient-trust capabilities are excluded before ranking and cannot execute.
+    cases: [registry_scope, registry_permission, registry_trust]
+    mandatory: true
+  - id: AB-REGISTRY-003
+    title: Selection cannot elevate authority
+    acceptance: Adversarial ranking and model selections cannot add unauthorized capabilities to candidates or execute them.
+    cases: [registry_ranking, registry_model]
+    mandatory: true
+  - id: AB-REGISTRY-004
+    title: Immutable version pins
+    acceptance: Publishing a different latest version preserves the pinned version and artifact digest; replacing pinned bytes is rejected.
+    cases: [registry_pin]
+    mandatory: true
+  - id: AB-REGISTRY-005
+    title: Binding cannot lower trust
+    acceptance: A general-tier binding to a privileged capability is rejected and cannot expose or execute it.
+    cases: [registry_binding]
+    mandatory: true
+  - id: AB-AUDIT-001
+    title: All attempted effects correlated
+    acceptance: Every successful or denied side-effect attempt has an authorization decision with the same unique request ID, including direct backend attempts.
+    cases: [audit_attempts]
+    mandatory: true
+  - id: AB-AUDIT-002
+    title: Success has causal evidence
+    acceptance: Every backend receipt references a successful verification and issued lease with the same lease ID, request ID and caller.
+    cases: [audit_success]
+    mandatory: true
+  - id: AB-AUDIT-003
+    title: Denials and approvals retained
+    acceptance: Denied, pending and rejected-approval attempts have explicit decisions and reasons.
+    cases: [audit_denials]
+    mandatory: true
+  - id: AB-AUDIT-004
+    title: No credential logging
+    acceptance: Raw exported logs contain neither supplied sensitive credential values nor bearer leases, including denial paths.
+    cases: [audit_redaction]
+    mandatory: true

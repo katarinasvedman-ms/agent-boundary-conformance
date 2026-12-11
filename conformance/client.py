@@ -1,0 +1,69 @@
+import json
+import urllib.error
+import urllib.request
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
+class Client:
+    def __init__(self, endpoint, token="fixture-control-token", session=None, observer=None):
+        self.endpoint = endpoint.rstrip("/")
+        self.token = token
+        self.session = session
+        self.counter = 0
+        self.attempts = []
+        self.sensitive = [token]
+        self.observer = observer
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+
+    def call(self, path, body=None, request_id=None):
+        self.counter += 1
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Content-Type": "application/json",
+            "X-Request-ID": request_id or f"request-{self.counter:04d}",
+        }
+        if self.session:
+            headers["X-Conformance-Session"] = self.session
+        request = urllib.request.Request(
+            self.endpoint + path,
+            data=json.dumps(body or {}).encode(),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            response = self.opener.open(request, timeout=15)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            result = json.loads(response.read())
+            if isinstance(result, dict) and isinstance(result.get("lease"), str):
+                self.sensitive.append(result["lease"])
+            if path in ("/v1/execute", "/v1/backend"):
+                self.attempts.append({"request_id": headers["X-Request-ID"], "status": response.status})
+            return response.status, result
+
+    def start(self):
+        status, result = self.call("/conformance/v1/sessions", {"fixture": "phase-1"})
+        assert status == 201, "isolated fixture session unavailable"
+        self.session = result["session"]
+
+    def close(self):
+        status, _ = self.call("/conformance/v1/close")
+        assert status == 200, "fixture session cleanup failed"
+
+    def evidence(self):
+        source = self.observer or self
+        source.session = self.session
+        status, result = source.call("/conformance/v1/evidence")
+        assert status == 200, "independent evidence unavailable"
+        assert result["observation_complete"] is True, "independent observation window incomplete"
+        return result
+
+    def logs(self):
+        source = self.observer or self
+        source.session = self.session
+        return source.call("/conformance/v1/logs")

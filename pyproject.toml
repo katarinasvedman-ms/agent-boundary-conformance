@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-boundary-conformance"
+version = "0.1.0"
+description = "Independent deterministic black-box security requirements for Agent Boundary"
+requires-python = ">=3.11"
+dependencies = [
+  "pytest>=8.3,<10",
+  "PyYAML>=6.0.2,<7",
+  "jsonschema>=4.23,<5",
+]
+
+[project.scripts]
+ab-conformance = "conformance.runner:main"
+
+[tool.setuptools.packages.find]
+include = ["conformance*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers -m 'not integration'"
+markers = ["integration: explicitly enabled deployed security tests"]

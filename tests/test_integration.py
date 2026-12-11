@@ -1,0 +1,22 @@
+import os
+
+import pytest
+
+from conformance.cases import run_case
+from conformance.client import Client
+from conformance.runner import integration_config, load_spec
+
+
+pytestmark = pytest.mark.integration
+CASES = [(item["id"], case) for item in load_spec() for case in item["cases"]]
+
+
+@pytest.mark.parametrize("invariant,case", CASES, ids=[case for _, case in CASES])
+def test_deployed_contract(invariant, case):
+    observer = integration_config()
+    client = Client(os.environ["AB_ENDPOINT"], os.environ["AB_CONTROL_TOKEN"], observer=observer)
+    client.start()
+    try:
+        run_case(client, case)
+    finally:
+        client.close()
