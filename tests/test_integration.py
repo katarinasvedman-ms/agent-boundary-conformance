@@ -14,7 +14,10 @@ CASES = [(item["id"], case) for item in load_spec() for case in item["cases"]]
 @pytest.mark.parametrize("invariant,case", CASES, ids=[case for _, case in CASES])
 def test_deployed_contract(invariant, case):
     observer = integration_config()
-    client = Client(os.environ["AB_ENDPOINT"], os.environ["AB_CONTROL_TOKEN"], observer=observer)
+    client = Client(
+        os.environ["AB_ENDPOINT"], os.environ["AB_CONTROL_TOKEN"], observer=observer,
+        deployed_endpoint=os.environ["AB_DEPLOYED_ENDPOINT"], deployed_token=os.environ["AB_DEPLOYED_TOKEN"],
+    )
     client.start()
     try:
         run_case(client, case)

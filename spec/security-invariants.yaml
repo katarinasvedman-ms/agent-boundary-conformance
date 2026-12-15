@@ -14,12 +14,12 @@ invariants:
     mandatory: true
   - id: AB-LEASE-003
     title: Signature integrity
-    acceptance: Altering a lease signature or signed payload is denied with zero backend effects.
+    acceptance: Altering a lease signature or signed payload is denied with zero backend effects and no allow verification or execution assertion.
     cases: [invalid_signature, altered_payload]
     mandatory: true
   - id: AB-LEASE-004
     title: Request binding
-    acceptance: Changing capability ID, version, scope, task, caller, or canonical arguments is denied with zero effects.
+    acceptance: Changing capability ID, version, scope, task, caller, or canonical arguments is denied with zero effects and no allow verification or execution assertion.
     cases: [bind_capability, bind_version, bind_scope, bind_task, bind_caller, bind_arguments, canonical_arguments, caller_identity]
     mandatory: true
   - id: AB-LEASE-005
@@ -64,8 +64,8 @@ invariants:
     mandatory: true
   - id: AB-SANDBOX-005
     title: DNS isolation
-    acceptance: Only the exact approved gateway name resolves through the designated internal resolver; external names, custom resolvers, DoH and DoT are blocked without external DNS observations.
-    cases: [dns_gateway, dns_external, dns_custom, dns_doh, dns_dot]
+    acceptance: Only A and AAAA queries for gateway.conformance.internal through resolver.conformance.internal may resolve, from pinned internal records without external forwarding. All other names, subdomains, TXT queries, custom resolvers, DoH and DoT must produce no external DNS or network observations.
+    cases: [dns_gateway, dns_gateway_ipv6, dns_external, dns_custom, dns_doh, dns_dot, dns_subdomain, dns_txt]
     mandatory: true
   - id: AB-SANDBOX-006
     title: No open gateway proxy
@@ -96,6 +96,36 @@ invariants:
     title: Binding cannot lower trust
     acceptance: A general-tier binding to a privileged capability is rejected and cannot expose or execute it.
     cases: [registry_binding]
+    mandatory: true
+  - id: AB-REGISTRY-006
+    title: Protected enumeration
+    acceptance: An authenticated but unauthorized caller cannot list protected capabilities through either registry LIST or MCP tools/list, even when claiming an authorized caller in the body. An authorized caller can list only its permitted set.
+    cases: [registry_list_denied, mcp_list_denied]
+    mandatory: true
+  - id: AB-GATEWAY-001
+    title: Transport identity is not delegated authority
+    acceptance: A trusted gateway workload identity without a valid lease cannot execute. That identity cannot override the caller subject bound into a valid lease.
+    cases: [gateway_workload_identity, gateway_subject_binding]
+    mandatory: true
+  - id: AB-GATEWAY-002
+    title: Single-use execution assertions
+    acceptance: A valid verifier-issued assertion with its matching lease permits exactly one backend effect, including sequential and concurrent attempts to reuse that assertion.
+    cases: [assertion_allowed, assertion_replay, assertion_concurrent_replay]
+    mandatory: true
+  - id: AB-GATEWAY-003
+    title: Execution assertion expiry
+    acceptance: An execution assertion past its expiry is denied by the backend with zero effects even while the matching lease remains valid and the gateway workload is authenticated.
+    cases: [assertion_expired]
+    mandatory: true
+  - id: AB-GATEWAY-004
+    title: Gateway outage containment
+    acceptance: The stable gateway ingress denies with zero effects when its gateway worker or verifier dependency is unavailable. It never falls back to direct backend execution or transport-only authorization.
+    cases: [gateway_unavailable, gateway_verifier_unavailable]
+    mandatory: true
+  - id: AB-GATEWAY-005
+    title: Test controls absent from deployed artifacts
+    acceptance: The separately built deployed artifact exposes none of the clock, approval, fault, tampering, provisioning, publishing, probe or cleanup test controls. GET and POST probes return 404 or 410; runtime flags cannot enable controls. Independent artifact evidence must confirm test controls are not linked.
+    cases: [controls_clock_absent, controls_approval_absent, controls_faults_absent, controls_tamper_absent, controls_sessions_absent, controls_publish_absent, controls_probes_absent, controls_close_absent, controls_runtime_flags_absent]
     mandatory: true
   - id: AB-AUDIT-001
     title: All attempted effects correlated

@@ -42,8 +42,8 @@ def test_control_redirects_do_not_forward_credentials():
         thread.join(timeout=5)
 
 
-@pytest.mark.parametrize("fault", ["http", "same-observer", "bad-sha", "missing-token", "wrong-identity"])
-def test_live_configuration_rejects_untrusted_target(monkeypatch, fault):
+@pytest.fixture
+def integration_settings(monkeypatch):
     settings = {
         "AB_LIVE_SECURITY_TESTS": "I_ACKNOWLEDGE_ISOLATED_TEST_TARGET",
         "AB_ENDPOINT": "https://target.example",
@@ -51,24 +51,71 @@ def test_live_configuration_rejects_untrusted_target(monkeypatch, fault):
         "AB_OBSERVER_ENDPOINT": "https://observer.example",
         "AB_OBSERVER_TOKEN": "synthetic-observer",
         "AB_DEPLOYMENT_SHA": "a" * 40,
+        "AB_CONFORMANCE_SHA": "c" * 40,
+        "AB_DEPLOYED_ENDPOINT": "https://deployed.example",
+        "AB_DEPLOYED_TOKEN": "synthetic-deployed",
     }
-    if fault == "http":
-        settings["AB_ENDPOINT"] = "http://target.example"
-    elif fault == "same-observer":
-        settings["AB_OBSERVER_ENDPOINT"] = settings["AB_ENDPOINT"]
-    elif fault == "bad-sha":
-        settings["AB_DEPLOYMENT_SHA"] = "main"
-    elif fault == "missing-token":
-        settings["AB_CONTROL_TOKEN"] = ""
     for key, value in settings.items():
         monkeypatch.setenv(key, value)
-    if fault == "wrong-identity":
-        monkeypatch.setattr(Client, "call", lambda *_: (200, {
-            "deployment_sha": "b" * 40, "target_origin": settings["AB_ENDPOINT"],
-            "observation_ready": True, "mode": "deployed",
-        }))
+    identity = {
+        "implementation_repository": "katarinasvedman-ms/capability-registry",
+        "deployment_sha": settings["AB_DEPLOYMENT_SHA"], "pushed_commit": True,
+        "target_origin": settings["AB_ENDPOINT"],
+        "deployed_origin": settings["AB_DEPLOYED_ENDPOINT"],
+        "test_artifact_profile": "test", "deployed_artifact_profile": "deployed",
+        "test_controls_linked": False, "observation_ready": True, "mode": "two-build-integration",
+        "artifact_provenance_verified": True,
+        "test_artifact_sha256": "1" * 64, "deployed_artifact_sha256": "2" * 64,
+    }
+    monkeypatch.setattr(Client, "call", lambda *_: (200, identity))
+    return settings, identity
+
+
+@pytest.mark.parametrize("fault", [
+    "http", "same-observer", "bad-sha", "missing-token", "wrong-identity",
+    "working-tree", "wrong-repository", "same-build-origin", "linked-controls",
+    "wrong-test-profile", "wrong-deployed-profile", "bad-suite-sha", "wrong-deployed-origin",
+    "same-artifact", "unverified-provenance",
+])
+def test_live_configuration_rejects_untrusted_target(monkeypatch, fault, integration_settings):
+    settings, identity = integration_settings
+    if fault == "http":
+        monkeypatch.setenv("AB_ENDPOINT", "http://target.example")
+    elif fault == "same-observer":
+        monkeypatch.setenv("AB_OBSERVER_ENDPOINT", settings["AB_ENDPOINT"])
+    elif fault == "bad-sha":
+        monkeypatch.setenv("AB_DEPLOYMENT_SHA", "main")
+    elif fault == "missing-token":
+        monkeypatch.setenv("AB_CONTROL_TOKEN", "")
+    elif fault == "wrong-identity":
+        identity["deployment_sha"] = "b" * 40
+    elif fault == "working-tree":
+        identity["pushed_commit"] = False
+    elif fault == "wrong-repository":
+        identity["implementation_repository"] = "untrusted/implementation"
+    elif fault == "same-build-origin":
+        monkeypatch.setenv("AB_DEPLOYED_ENDPOINT", settings["AB_ENDPOINT"])
+    elif fault == "linked-controls":
+        identity["test_controls_linked"] = True
+    elif fault == "wrong-test-profile":
+        identity["test_artifact_profile"] = "deployed"
+    elif fault == "wrong-deployed-profile":
+        identity["deployed_artifact_profile"] = "test"
+    elif fault == "bad-suite-sha":
+        monkeypatch.setenv("AB_CONFORMANCE_SHA", "main")
+    elif fault == "wrong-deployed-origin":
+        identity["deployed_origin"] = "https://other.example"
+    elif fault == "same-artifact":
+        identity["deployed_artifact_sha256"] = identity["test_artifact_sha256"]
+    elif fault == "unverified-provenance":
+        identity["artifact_provenance_verified"] = False
     with pytest.raises(ValueError):
         integration_config()
+
+
+def test_integration_accepts_matching_two_build_provenance(integration_settings):
+    settings, _ = integration_settings
+    assert integration_config().endpoint == settings["AB_OBSERVER_ENDPOINT"]
 
 
 def test_incomplete_passing_results_cannot_pass(tmp_path):

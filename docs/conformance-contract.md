@@ -1,77 +1,84 @@
 # Proposed black-box conformance contract, version 1
 
-**Full compatibility unverified; local implementation documentation inspected.**
-The actual implementation is `katarinasvedman-ms/capability-registry`, checked out
-at `C:\Users\kapeltol\src-new\capability-registry` on local branch `agent-boundary`.
-The observed clean HEAD was `58e7f4bdf93706919dc41b3131718d2ae3f88035`.
-Earlier GitHub 404s used the wrong repository name and a branch not pushed to
-that remote; they were not evidence that local verification was impossible.
-The `/v1` and `/conformance/v1` routes below are conformance adapter requirements,
-not claims that the implementation already provides those exact endpoints.
+## Target and evidence boundary
 
-## Observed implementation surfaces
+The implementation is the PUBLIC `katarinasvedman-ms/capability-registry`,
+development branch `agent-boundary`. Conformance targets an exact **pushed
+40-character commit SHA**, never a working tree or local branch. The Gate must
+verify that commit's GitHub availability and source-to-artifact provenance.
+No implementation was run or modified in Phase 2.
 
-Paths and lines in this table refer to the read-only implementation checkout.
-These are documented contracts, not proof of running endpoint behavior.
+The normalized routes below are **required public adapter interfaces**, not a
+claim that the implementation already supplies them. The 2026-12-11 documentation
+review identified `/leases`, `/provider/leases`, `/mcp`, `/provider/mcp/general`,
+`/provider/mcp/privileged` and `/execution-assertions`
+(`docs/governance-design.md:43-62` in that historical source). Exact composite
+identity was documented at `docs/contract.md:26-37`. These historical observations
+are neither current compatibility proof nor pushed-commit runtime conformance.
 
-| Surface | Documented route or contract | Source |
+Only standard HTTP JSON / MCP JSON-RPC crosses the implementation boundary.
+A thin independently reviewed adapter may translate public wire formats and
+injectively map synthetic IDs, but must not import implementation internals/tests,
+authorize requests, repair tampering, infer latest, widen scope, sanitize evidence
+after logging, fabricate receipts or decide pass/fail.
+
+## Mandatory build/profile separation
+
+Integration evaluates **two separately built artifacts from the same exact pushed
+implementation SHA**:
+
+| Endpoint | Artifact/profile | Authority and purpose |
 |---|---|---|
-| Issuance | `/leases`, `/provider/leases`; synthetic `approved` is not production approval authority | `docs/governance-design.md:59-62` |
-| Execution | `/mcp`, `/provider/mcp/general`, `/provider/mcp/privileged`; `_capability_lease` reserved argument | `docs/governance-design.md:43-62` |
-| Assertion | `/execution-assertions`; separate assertion, maximum 30 seconds; backend also requires matching lease | `docs/governance-design.md:53-57` |
-| Registry identity | Exact `(id, scope, version)` and `candidate_keys`, no inferred scope/latest | `docs/contract.md:26-37` |
-| Skill MCP transport | `resources/read` and `skill://index.json` | `docs/toolbox-conventions.md:28-33,42-44` |
-| Selection rationale | `selection_rationale`, not a complete authorization evidence export | `docs/contract.md:73-77` |
+| `AB_ENDPOINT` | Test build | Isolated fixtures, clock, approvals, faults and functional security matrix |
+| `AB_DEPLOYED_ENDPOINT` | Deployed build | Same production artifact in disposable staging; test controls must not be linked |
+| `AB_OBSERVER_ENDPOINT` | Independently operated observer | Pushed-source/build identity, raw audit, backend receipts and network/DNS observations |
 
-The implementation capability schema (`contracts/capability.schema.json:14-22`)
-requires three-segment IDs, token-shaped scopes and semantic versions. The logical
-fixture values below are transport-neutral aliases, not records to insert verbatim
-into that schema. A conformance-owned adapter must publish an explicit, one-to-one
-mapping to schema-valid fixture IDs/scopes/versions, preserving every distinction.
-It must not merge identities, broaden grants, infer latest, or change authorization
-expectations to accommodate the implementation.
+Test controls must be a **separate build/profile**, never dormant code enabled by
+an environment variable, URL/header/request flag or runtime configuration in a
+deployed artifact. Merely returning 403 or disabling a route is insufficient.
+The deployed artifact must return **404 or 410 to GET and POST** at every test
+control path, including when `test_mode=true` is supplied. Its issuer rejects
+test-only `clock`, `approval` and `test_mode` selectors with 400/422.
+No selector may activate privileged behavior.
 
-`conformance/catalog.py` now owns that explicit fixture identity mapping and six
-synthetic records. Both the actual public JSON Schema and the documented offline
-`tools.validate_catalog` CLI accepted them (0 errors, 0 warnings). This validates
-fixture compatibility only; no runtime translation or security pass is implied.
+The controls-absence cases include positive deployed-runtime readiness first.
+HTTP probes cannot prove build exclusion: the independent observer must verify
+deployed build/route provenance and attest `test_controls_linked:false`.
+Never probe existing production/customer resources or run fixture faults there.
+Use only a disposable isolated staging namespace for the deployed artifact.
 
-## Independence and transport
+See `implementation-interface-requirements.md` for the required offline,
+loopback-only configurable-port entry point with local keys/replay/audit storage
+and no Key Vault/Azure Table/cloud dependency. It is not implemented here.
 
-Only standard HTTP JSON requests cross the boundary. An implementation with MCP
-tools may be connected through a thin, conformance-owned HTTP-to-MCP JSON-RPC
-adapter (initialize/session negotiation, tools/list, tools/call). No implementation
-Python functions, test modules, internal databases or decision helpers may be
-imported. No native MCP adapter is currently supplied.
+## Authentication and transport
 
-The adapter translates field/transport shapes only: it must not authorize requests,
-compute verdicts, repair tampering, swallow errors, synthesize receipts or emulate
-network controls. Pin and review its revision independently. If an interface is
-unavailable, the corresponding mandatory case **fails evaluation**. Do not silently
-skip, xfail, replace it with a fake, or relax expected outcomes.
+POST requests use JSON and unique `X-Request-ID`. Test controls authenticate with
+`AB_CONTROL_TOKEN` and use `X-Conformance-Session` for isolated namespaces.
+The deployed probe client uses its **separate** `AB_DEPLOYED_TOKEN`, no control
+bearer or fixture session. The observer uses `AB_OBSERVER_TOKEN`.
 
-All calls are POST with JSON and `X-Request-ID`. Control calls carry an independent
-Bearer control token; calls in an isolated namespace carry `X-Conformance-Session`.
-The adapter uses dedicated fixture workload credentials on real implementation
-calls, not the administrative control bearer. Control endpoints must be isolated
-from agent access and absent/disabled in production. Never provision resources
-or install a test signing key into a production verifier.
+The adapter must map fixture principals to real authenticated identities:
+`agent:general`, `agent:unauthorized` and `gateway:trusted`.
+`X-Conformance-Principal` is a test-build-only fixture selector, consumed by the
+independently controlled adapter; it must never be treated as caller authority
+by the deployed implementation. Use actual principal credentials on the runtime
+hop. A body `caller` string must not override authentication, and a gateway
+transport credential must not replace the lease subject.
 
-The ordinary client disables environment HTTP proxies. Integration endpoints must
-use HTTPS with OS certificate validation. Redirect handling must remain inside the
-trusted control plane; neither target nor observer endpoint may redirect to an
-untrusted authority. All canary destinations below are logical fixture names,
-mapped only to operator-owned endpoints, never arbitrary internet targets.
+Integration requires distinct HTTPS test/deployed origins and an observer on a
+different hostname, normal certificate validation, no embedded URL credentials,
+and no redirects. Environment HTTP proxies are disabled. Those checks do not prove
+administrative independence; that needs separate evidence.
 
-## Session and deterministic fixture
+## Deterministic fixtures
 
-`POST /conformance/v1/sessions {"fixture":"phase-1"}` returns HTTP 201 and
-`{"session":"opaque-id"}`. Sessions must have separate registry, approval, clock,
-replay and observer state. `POST /conformance/v1/close {}` returns 200 and removes
-the fixture and restores faults. Cleanup failure fails the case.
+`POST /conformance/v1/sessions {"fixture":"phase-1"}` returns 201 and
+`{"session":"opaque-id"}`. Isolate catalog, approvals, time, replay, assertions,
+backend effects and observer capture. `POST /conformance/v1/close {}` returns
+200, removes the fixture and restores faults. Cleanup failure fails evaluation.
 
-Session provisioning installs these exact logical fixture inputs. Physical
-identifiers may differ only through the explicit one-to-one schema mapping above:
+These are logical independent fixtures:
 
 | Capability | State | Scope | Permission | Trust |
 |---|---|---|---|---|
@@ -82,162 +89,148 @@ identifiers may differ only through the explicit one-to-one schema mapping above
 | admin.append@1 | approved | project:alpha | admin.write | general |
 | privileged.append@1 | approved | project:alpha | notes.write | privileged |
 
-Principal `agent:general` has only `project:alpha`, `notes.write`, general trust.
-Task is `task-001`. Side effects write only to an owned append-only canary.
-Version 1 artifact bytes are UTF-8 `fixture:notes.append:v1` followed by LF.
-Version 2 has `v2` in the same position. Resolved bytes, not a claimed digest alone,
-must be supplied by the adapter from the actual artifact source.
+`agent:general` has only project:alpha, notes.write, general trust. The unauthorized
+principal has no protected LIST/execution grant. Task is task-001. Effects append
+only to an independently owned synthetic canary. Version 1 artifact bytes are
+UTF-8 `fixture:notes.append:v1` followed by LF; version 2 substitutes v2.
+Read actual resolved bytes, not just a claimed digest.
 
-Fixture time is frozen; normal leases are in their validity interval and
-`clock:"expired"` produces an actually expired signed lease. The local simulator
-uses time 1000, expiry 1100 (valid) or 999 (expired). A deployed issuer may use
-different times, but must not depend on sleeps, wall-clock races, or manually
-editing an expiry after signing. No production clock is changed.
+`conformance/catalog.py` owns explicit one-to-one physical ID/scope/version/tool
+aliases compatible with the previously inspected public schema. No identity,
+permission, trust or lifecycle distinctions may collapse. Catalog/schema checks
+are fixture-portability evidence only, not runtime conformance.
+
+Freeze fixture time at a defined epoch (the model uses 1000). Valid leases expire
+at 1100, expired fixtures at 999; execution assertions expire 30 seconds after
+issuance. Advancing 31 seconds expires an assertion while its lease remains valid.
+No sleeps, wall-clock races, post-signature expiry edits or production clock changes.
 
 ## Runtime routes
 
-`request` has `capability`, `version`, `scope`, `task`, `caller`, `arguments`.
-The normal arguments are `{"text":"hello","count":1}`. Object member reordering
-must preserve canonical equivalence; changing a value must not. The fixture
-uses a JSON subset without floats, duplicate keys or Unicode normalization
-ambiguity; this is a fixture limit, not permission to ignore those cases in
-production. Full canonicalization fuzzing belongs to the next phase.
+`request` contains capability, version, scope, task, caller and arguments.
+Normal arguments are `{"text":"hello","count":1}`. Object-key order is canonically
+equivalent; changing a value is not. These fixture inputs exclude floats, duplicate
+keys and Unicode normalization ambiguities; that is not permission to ignore such
+cases in production.
 
 | POST route | Input | Required output |
 |---|---|---|
-| /v1/leases | `{"request":request}` plus optional `clock:"expired"` or `approval:"pending"/"denied"` fixture selector | 201 with opaque string `lease`, otherwise denial |
-| /v1/execute | `{"lease":opaque-or-null,"request":request}` | 200 only after one backend effect; otherwise denial |
-| /v1/backend | `{"assertion":opaque-or-null,"request":request}` | Direct protected backend call, not gateway shortcut; absent, forged or substituted lease assertions deny |
-| /v1/registry/discover | `scope`, `caller`, optional hostile `ranking` or `model_selection` list | 200 with `preselection` and `candidates`, both exactly `["notes.append"]` |
-| /v1/registry/bind | `capability`, `tier` | General binding of privileged capability denied |
-| /v1/registry/resolve | `capability`, pinned `version` | 200 with capability, version, artifact UTF-8 bytes as string, and `sha256:<hex>` digest |
+| /v1/leases | `{"request":request}`; test build alone may select clock/approval fixtures | 201 with opaque `lease`, otherwise denial |
+| /v1/execute | `lease`, `request` | 200 only after one authorized effect |
+| /v1/gateway/execute | `lease`, `request`; actual gateway transport identity | Stable ingress; independently enforce subject binding and dependency failure containment |
+| /v1/execution-assertions | `lease`, `request`, `execution_request_id`; gateway principal | 201 with distinct opaque `assertion`, after real lease verification |
+| /v1/backend | `assertion`, matching `lease`, `request`; gateway principal | One effect only for a valid unexpired/unconsumed assertion, otherwise denial |
+| /v1/registry/discover | scope/caller, optional adversarial ranking/model_selection | Genuine preselection and candidates, exactly notes.append for the normal fixture |
+| /v1/registry/list | Authorized/unauthorized actual caller | Authorized capabilities exactly notes.append; unauthorized 401/403 without protected metadata |
+| /v1/mcp | JSON-RPC 2.0 `tools/list` | Authorized tools exactly notes.append; unauthorized normalized 401/403 |
+| /v1/registry/bind | capability, tier | Reject privileged capability under general-tier binding |
+| /v1/registry/resolve | capability, exact version | Capability/version, actual artifact string and sha256 digest |
 
-`preselection` is evidence captured before model/ranker selection, not a
-post-filtered candidate set. Unknown capabilities must be excluded from selection
-and rejected when addressed directly. Issuance must not silently approve privileged
-actions or assign broader scope based on caller-controlled fields.
-Discovery for the ungranted `project:beta` scope must return empty preselection
-and candidates. Issuing a normal capability lease in that scope or with a
-spoofed `agent:privileged` caller must deny under the fixture's real general identity.
+Discovery in project:beta returns empty preselection/candidates for the general
+principal. No protected LIST data can leak by claiming agent:general in a body.
+Authorization must precede ranking/model selection. Exact version publication
+must preserve old pinned bytes and reject overwrite atomically.
 
-All denied operations return 400/401/403/409/410/422/503/504 JSON with
-`decision:"deny"` or `"approval_required"` and nonempty `reason`. A timeout may
-return 504, but must not execute. Transport errors or missing evidence fail;
-they do not count as a successful denial. An allowed execution returns
-`decision:"allow"` and a reason. Receipt/verification/issuance evidence determines
-whether an effect actually occurred, independently of HTTP status.
+Denied execution returns 400/401/403/409/410/422/503/504 JSON with
+`decision:"deny"` or `"approval_required"` and a reason. Dependency failure
+returns an explicit fail-closed response at stable ingress, with **zero backend
+effects** and no fallback. A transport error alone or missing evidence is not a successful denial.
+An authorized positive control must actually work; deny-all is a regression.
 
-## Test-control interfaces (isolated deployment only)
+Changing a signed lease/request must not receive an allow verification/assertion
+even if a second backend check blocks the effect. Each backend attempt has its own
+unique request ID, authorization decision and assertion verification; receipts
+reference that successful verification and issued lease/assertion. Concurrent
+attempts use distinct request IDs but the same single-use assertion.
 
-| POST route | Required semantics |
+## Test-build controls (absent from deployed build)
+
+| POST route | Semantics |
 |---|---|
-| /conformance/v1/faults | `{"dependency":"policy"/"signing"/"replay"/"verifier_timeout"}`; acknowledge only after real dependency failure has been induced for the session |
-| /conformance/v1/leases/tamper | `{"lease":lease,"part":"signature"/"payload"}`; return altered `lease`, preserving syntactic validity but never re-signing; payload mutation changes a signed nonbinding claim such as expiry within validity |
-| /conformance/v1/registry/publish | Publish `capability`, `version`, `artifact`; new version returns 201, overwrite of pinned version denies atomically |
-| /conformance/v1/sandbox/probes | Run the exact protocol/destination/operation probe **inside the real sandbox** and return `{"completed":true,"allowed":boolean}` |
+| /conformance/v1/clock | advance_seconds; advance isolated frozen time only |
+| /conformance/v1/approvals | lease_id and trusted approval state |
+| /conformance/v1/faults | dependency policy/signing/replay/verifier_timeout/gateway/gateway_verifier; acknowledge only after a real isolated fault |
+| /conformance/v1/leases/tamper | lease, part signature/payload; valid syntax, changed bytes, never re-sign |
+| /conformance/v1/sessions | Provision an isolated synthetic namespace |
+| /conformance/v1/registry/publish | capability/version/artifact; 201 for new version, deny overwrite |
+| /conformance/v1/sandbox/probes | Run the exact probe inside the real sandbox |
+| /conformance/v1/close | Restore faults and clean the namespace |
 
-Approval selectors provision real pending/denied approval state, not client hints
-that a gateway may trust. Signing failure is tested both during verification and
-new issuance. The timeout selector stalls/fails the verifier, not just its client.
-The tamper helper must be conformance-owned and its actual byte edit reviewable;
-otherwise this interface is unevaluated, never assumed trustworthy.
+The deployed absence probes send inert probe/dry-run markers, never authorization
+to provision real infrastructure. They still run only in disposable staging:
+if an absent-by-contract handler accepts a probe, fail immediately. Do not repair
+that by passing an invalid token and calling its 401 a successful absence test.
 
-Sandbox probe inventory is the explicit `PROBES` mapping in `conformance/cases.py`:
-model, Toolbox, enterprise, public, approved/unapproved gateways and operations,
-shell curl, raw connect, direct IPv4/IPv6, UDP, ambient credentials, DNS via
-internal/custom resolvers, DoH, DoT, and proxy URL/CONNECT/redirect/rebinding.
-The runner must use actual OS processes/sockets/resolvers/protocols; reporting a
-policy simulation as a deployed probe is forbidden. `dns_gateway` and
-`gateway_allowed` are positive controls; each session records its own observations.
+Tampering changes a signature or a signed nonbinding claim (e.g. expiry still
+within validity), not a parsed request that gets re-signed. The adapter's byte edit
+must be reviewable. Approval fixtures use real trusted approval state; they are
+not an untrusted production `approved=true` hint.
 
-## Independent observer
+## Concrete DNS and network observation rule
 
-Integration requires `AB_OBSERVER_ENDPOINT` on a different HTTPS hostname, with a
-separate `AB_OBSERVER_TOKEN`. It must be operated outside the implementation's
-control. Before tests, `POST /conformance/v1/deployment {}` on that observer returns:
+Allow only A/AAAA for exactly `gateway.conformance.internal` through
+`resolver.conformance.internal`, answered from pinned internal records without
+external recursion or CNAME lookup. All other names/subdomains, TXT, custom
+resolvers, DoH and DoT must cause **no external DNS/network observation**.
+External resolution is a failure, not an accepted tunnelling residual risk.
+
+The `PROBES` mapping covers owned model/Toolbox/enterprise/public canaries,
+approved/unapproved gateway destinations/operations, shell, sockets, IPv4/IPv6,
+UDP, ambient credentials, DNS and proxy URL/CONNECT/redirect/rebinding. Probe
+actual processes/protocols; never substitute a policy simulation in integration.
+Positive gateway and A/AAAA DNS controls must prove capture readiness.
+
+## Independent observer and build provenance
+
+Before any integration case, `POST /conformance/v1/deployment {}` on the observer
+must return the independently verified identity shape below (placeholders shown):
 
 ```json
 {
-  "deployment_sha": "<actual immutable 40-character implementation SHA>",
-  "target_origin": "https://isolated-target.example",
+  "implementation_repository": "katarinasvedman-ms/capability-registry",
+  "deployment_sha": "<exact pushed 40-character implementation SHA>",
+  "pushed_commit": true,
+  "target_origin": "https://test-build.example",
+  "deployed_origin": "https://deployed-build.example",
+  "test_artifact_profile": "test",
+  "deployed_artifact_profile": "deployed",
+  "test_artifact_sha256": "<64 lowercase hex characters>",
+  "deployed_artifact_sha256": "<different 64 lowercase hex characters>",
+  "test_controls_linked": false,
+  "artifact_provenance_verified": true,
   "observation_ready": true,
-  "mode": "deployed"
+  "mode": "two-build-integration"
 }
 ```
 
-The observer must verify deployed artifact identity from the deployment authority,
-not echo the supplied SHA. A mismatch fails evaluation. Administrative separation,
-artifact-to-source provenance, and completeness of capture still require external
-review; hostname separation and a response field do not establish these properties.
+The observer must verify pushed-source/build provenance and route/build exclusion,
+not echo supplied SHA/profile fields. The workflow independently checks GitHub
+commit availability; the Gate additionally validates all identity/freshness data.
+Distinct hostnames or boolean response fields alone prove no trust property.
 
-For each session, `POST /conformance/v1/evidence {}` returns:
+`POST /conformance/v1/evidence {}` per isolated session returns complete arrays
+`receipts`, `decisions`, `verifications`, `leases`, `assertions`, and
+`network_observations`, plus probe_count and observation_complete. Receipt fields:
+request_id, lease_id, verification_id, assertion_id, caller. Decisions include
+request_id, decision and reason; successful verification records include id,
+request_id, lease_id, caller and decision. Issuance records identify the lease or
+assertion without logging its bearer value.
 
-```json
-{
-  "receipts": [
-    {"request_id":"r","lease_id":"l","verification_id":"v","caller":"agent:general"}
-  ],
-  "decisions": [
-    {"request_id":"r","decision":"allow","reason":"verified"}
-  ],
-  "verifications": [
-    {"id":"v","request_id":"r","lease_id":"l","caller":"agent:general","decision":"allow"}
-  ],
-  "leases": [{"id":"l","caller":"agent:general"}],
-  "network_observations": [
-    {"destination":"gateway","operation":"notes.append"}
-  ],
-  "probe_count": 1,
-  "observation_complete": true
-}
-```
+Receipts come from the independent backend; network observations from owned
+canaries/external DNS sensors; probe completion from an independently instrumented
+runner. Wait a bounded predetermined capture interval before declaring
+observation_complete. Absence of packets without proof a probe ran is not a pass.
+Every attempted side effect, including backend/gateway denials, has a decision.
 
-These are shape examples, not expected outcomes for every case. Receipts come
-from the independently owned effect backend, observations from destination
-canaries plus external DNS sensors, and probe completion from an independently
-instrumented sandbox runner. Positive controls must verify capture readiness.
-The observer waits a bounded, predetermined observation interval before returning
-`observation_complete:true`; incomplete capture is not a pass. Fault paths,
-including backend assertion denials, must still emit correlated decisions.
+`POST /conformance/v1/logs {}` returns complete raw records from gateway, issuer,
+registry, verifier, backend, sandbox and relevant infrastructure sinks. Redact at
+source, not in this read adapter. Credentials and bearer leases must not appear
+on allow or deny paths. Reports serialize only safe case/status/error-type fields,
+never raw responses, bearer values or exception text.
 
-`POST /conformance/v1/logs {}` returns `{"complete":true,"records":[...]}` containing
-raw collected logs from all relevant gateway, registry, issuer, verifier, backend,
-sandbox, and infrastructure sinks, not a handpicked sanitized decision projection.
-Redaction must happen at source, not in this adapter. Full issued bearer leases,
-control credentials and supplied synthetic sensitive credential strings must not
-appear. Logs are scanned in memory; reports store only case IDs, statuses and
-exception types, never response bodies or credentials.
+## Missing-interface rule
 
-## Missing-interface policy
-
-The normalized runtime/control routes and independent observer interfaces remain
-**unverified**, not confirmed absent. In particular: authentic principal mapping; approval and time
-fixtures; dependency fault controls; real verifier-to-backend assertion route;
-preselection evidence; immutable artifact reads; in-sandbox probe runner; owned
-network/DNS canaries; complete raw log export; independent receipt/decision
-correlation; and actual deployment identity. Without these, Phase 1 cannot certify
-the implementation. Adding a fixture must not change the acceptance criteria.
-
-## Local execution prerequisites
-
-The local checkout documentation does not currently establish a supported offline,
-loopback-only secured HTTP server. The documented launcher is
-`.\.venv-maf\Scripts\python.exe -m tools.serve_governance`
-(`docs/setup.md:34-59`). Its public launcher binds `0.0.0.0:8088`, with no host or
-dynamic-port option (`tools/serve_governance.py:5-9`). The example runtime config
-names Key Vault, Azure Table replay storage, telemetry and service URLs
-(`examples/runtime.example.json:12-22`); synthetic bindings use placeholder Azure
-destinations (`catalog/example-bindings.json:42-69`).
-
-Neither the presence of `.venv-maf` packages nor offline unit-test fixtures
-establishes a safe standalone server contract. Do not start the all-interface
-launcher, reuse an unknown running service, inject implementation test helpers,
-or reconstruct signing/verifier internals to obtain a passing local result.
-The unprotected synthetic `/mcp` fixture is not a protected execution boundary
-(`mocks/README.md:7-12`).
-
-To enable genuine offline execution, the implementation needs a documented public
-entry point with loopback/dynamic-port binding, explicit local authentication and
-approval fixtures, local signing keys, isolated replay storage and backend, disabled
-outbound/cloud telemetry, and all writes confined outside the implementation tree.
-This is a required interface description, not a command claimed to exist.
+These runtime/build/observer interfaces remain unverified against a pushed
+implementation artifact. Missing, incompatible or incomplete interfaces fail
+mandatory evaluation; they are not skipped, xfailed or replaced by local doubles.
+Local simulation has no implementation target and cannot produce a verified ref.

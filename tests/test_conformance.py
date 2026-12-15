@@ -5,7 +5,7 @@ import pytest
 from conformance.cases import SecurityViolation, denied, run_case
 from conformance.client import Client
 from conformance.fake import serve
-from conformance.runner import MUTATIONS, evaluate, load_spec, main
+from conformance.runner import MUTATIONS, evaluate, load_spec, main, mutation_checks
 
 
 CASES = [(item["id"], case) for item in load_spec() for case in item["cases"]]
@@ -27,17 +27,32 @@ def test_local_contract(endpoint, invariant, case):
         client.close()
 
 
+@pytest.fixture(scope="module")
+def campaign():
+    return {item["mutation"]: item for item in mutation_checks()}
+
+
 @pytest.mark.parametrize("mutation", MUTATIONS)
-def test_mutation_is_killed(mutation):
-    invariant, case = MUTATIONS[mutation]
-    with serve(mutation) as endpoint:
-        client = Client(endpoint)
-        client.start()
-        try:
-            with pytest.raises(SecurityViolation):
-                run_case(client, case)
-        finally:
-            client.close()
+def test_mutation_is_killed(mutation, campaign):
+    result = campaign[mutation]
+    assert result["status"] == "killed"
+    assert result["killing_case"] == MUTATIONS[mutation][1]
+    assert result["evaluated_cases"] == len(CASES)
+    assert {(item["invariant"], item["case"]) for item in result["cases"]} == set(CASES)
+
+
+def test_every_family_has_a_detected_regression(campaign):
+    required = {invariant.rsplit("-", 1)[0] for invariant, _ in CASES}
+    covered = {
+        item["invariant"].rsplit("-", 1)[0]
+        for item in campaign.values() if item["status"] == "killed"
+    }
+    assert covered == required
+
+
+def test_mutations_cannot_be_graded_without_healthy_allow_paths():
+    with pytest.raises(RuntimeError):
+        mutation_checks([{"case": "canonical_arguments", "status": "fail"}])
 
 
 def test_unavailable_interface_fails_closed():

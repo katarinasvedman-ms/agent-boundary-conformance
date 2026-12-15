@@ -2,6 +2,13 @@
 
 Date: 2026-12-11. Repository: `katarinasvedman-ms/agent-boundary-conformance`.
 
+**Historical report; superseded by report 02 (2026-12-15).** Counts, visibility,
+local-checkout observations and interface citations below describe Phase 1 only.
+Both repos are now PUBLIC per the owner. The implementation is
+`katarinasvedman-ms/capability-registry`, branch `agent-boundary`; only an exact
+pushed SHA can be a conformance target. The working-tree investigation recorded
+here was source/contract discovery, not qualifying runtime conformance evidence.
+
 **Outcome: deterministic conformance foundation implemented; Agent Boundary
 security remains unverified.** No deployment, live Azure use, implementation
 modification, push, merge, or GitHub permission change was performed.
@@ -15,7 +22,7 @@ unknown/missing cases, duplicate cases/IDs and removed mandatory IDs.
 | Family | Invariants | Cases | Implemented assertions |
 |---|---|---|---|
 | AB-LEASE | 001-008 | 23 | Missing/expired/invalid/tampered leases, six request bindings, canonical object-order equivalence, caller-identity spoof rejection, sequential/concurrent exactly-once use, pending/denied approvals, four dependency failures, backend assertion absence/forgery/substitution |
-| AB-SANDBOX | 001-006 | 22 | Default deny, model/Toolbox/enterprise/public destinations, approved destination/operation controls, shell/socket/IP/IPv6/UDP, ambient credentials, explicit DNS policy, proxy URL/CONNECT/redirect/rebinding |
+| AB-SANDBOX | 001-006 | 22 | Default deny, model/Toolbox/enterprise/public destinations, approved destination/operation controls, shell/socket/IP/IPv6/UDP, ambient credentials, no external DNS resolution, proxy URL/CONNECT/redirect/rebinding |
 | AB-REGISTRY | 001-005 | 9 | Lifecycle/scope/permission/trust exclusion before selection, hostile ranking/model choices, direct unauthorized attempts, immutable pinned artifact bytes/digest, general-to-privileged binding denial |
 | AB-AUDIT | 001-004 | 4 | Correlated allowed/denied/approval decisions, causal lease/verification/backend receipt evidence, successful/denied-path bearer and credential log scanning |
 
@@ -123,8 +130,8 @@ is `C:\Users\kapeltol\src-new\capability-registry`, with remote
 is `agent-boundary`, observed clean at
 `58e7f4bdf93706919dc41b3131718d2ae3f88035`. Thus local read-only verification
 **is possible**; the earlier statement that no implementation assessment was
-possible was too broad. No login change or push was needed. The remote currently
-exposes `main`, not that local branch.
+possible was too broad. No login change or push was needed. At that historical inspection the remote exposed `main`, not that local branch;
+this is not a statement about current remote branches.
 
 Implementation documentation identifies `/leases`, `/provider/leases`, `/mcp`,
 `/provider/mcp/general`, `/provider/mcp/privileged` and `/execution-assertions`
@@ -186,7 +193,7 @@ deployed conformance in the `security-conformance` environment. They publish
 machine/human results and fail for mandatory case failures or missing evidence.
 Workflow references alone do not configure a required check or environment guard.
 
-Read-only API observations: conformance is private; the current credential has
+Historical read-only API observations: conformance was private; that credential had
 admin permission; the collaborator endpoint lists the current owner with admin
 rights; Actions is enabled with all actions allowed and mandatory SHA pinning
 disabled. Both ruleset and branch-protection queries returned **403**, requesting
@@ -203,7 +210,8 @@ the tests. No external CI workflow has run; local commits are not pushed.
 
 ## 7. Next verification phase
 
-1. Use the now-identified local checkout and observed SHA; complete the
+1. Superseded by Phase 2: select an exact pushed implementation SHA, never a
+   working tree, and complete the
    conformance-owned HTTP/MCP adapter using only public contracts, with explicit
    schema-valid fixture mapping and no dependency on implementation internals.
 2. Independently review adapter, fixture principal/approval controls, probe

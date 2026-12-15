@@ -1,94 +1,99 @@
 # Agent Boundary Conformance
 
-Independent, deterministic security requirements and black-box checks for
-`katarinasvedman-ms/capability-registry` (local branch: `agent-boundary`).
-This repository owns the acceptance conditions. The implementation owns how
-those conditions are met. No implementation functions or tests are imported.
-No AI decides pass/fail.
+Independent deterministic security requirements, fixtures and black-box checks for
+the PUBLIC `katarinasvedman-ms/capability-registry`, development branch
+`agent-boundary`. This repository is also PUBLIC. A conformance target is an
+exact **pushed 40-character implementation commit SHA**, never a working tree.
+The coding agent may read the suite but must not control the safety conditions.
+No implementation tests/internal functions are imported; no AI decides pass/fail.
 
-**Current runtime security evidence: local protocol simulation only.** A passing local run is
-not certification of Agent Boundary, sandbox isolation, or Azure infrastructure.
-The implementation checkout at
-`C:\Users\kapeltol\src-new\capability-registry` is accessible read-only, including
-its local `agent-boundary` branch. The original GitHub lookup used the wrong
-repository name; authentication was not the blocker. Documented lease/MCP/assertion
-surfaces are identified in the [contract](docs/conformance-contract.md); the complete
-deployment adapter contract is still **proposed**, not verified compatible.
-The reviewed launcher is not a documented offline/loopback-only secured test
-server, so it has not been started. This is a runtime-interface gap, not a login
-problem; see the report for the exact prerequisites.
-Repository protection has **not** been established; the word "independent" does
-not imply the implementation agent is technically prevented from editing this repo.
+**Current evidence is local protocol simulation, not implementation certification.**
+The suite defines **29 mandatory invariants, 80 cases and 20 mutants** across
+AB-LEASE, AB-SANDBOX, AB-REGISTRY, AB-GATEWAY and AB-AUDIT.
+Missing/incomplete mandatory evaluation or any surviving mutant fails the run.
+This phase does not run/modify the implementation, push, change GitHub settings
+or provision Azure.
 
-## Run locally
+## Run ordinary CI locally
 
-Python 3.11+; ordinary CI needs no Azure resources or live credentials.
-Python optimization (`-O` or `PYTHONOPTIMIZE`) is rejected to preserve assertions.
-PowerShell:
+Python 3.11+ (CI uses 3.13); no Azure, live credentials or second checkout needed.
+Optimization (`-O` / `PYTHONOPTIMIZE`) is rejected to preserve assertions.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\python.exe -m conformance.runner --schema-only
-.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe -m pytest -q --junitxml=artifacts\pytest.xml
 .\.venv\Scripts\python.exe -m conformance.runner --profile local --output artifacts
 ```
 
-The runner evaluates every mandatory case and runs the full case set against
-each of seven deliberate mutations. Any failure, missing interface, configuration
-error, or surviving mutation makes its exit status nonzero. JSON and Markdown
-reports are written to `artifacts`; pytest can additionally emit JUnit XML.
-Ephemeral local HTTP servers bind only to loopback and shut down after use.
+Both pytest and the runner execute the **full 80-case suite per mutant**, after
+the healthy baseline passes. This includes deny-all, killed by authorized allow
+paths, as well as unsafe allow regressions. Servers bind ephemeral loopback ports
+and shut down. `artifacts/result.json` contains per-case/per-invariant results,
+every mutant's full matrix and killing case, plus five-family mutation coverage;
+`artifacts/report.md` is human-readable. Reports contain no bearer values.
 
-## Deployed profile (explicit opt-in)
+## Two-build integration (future explicit authorization only)
 
-Use only a dedicated, disposable security-test deployment and independently
-operated canaries/observer. Never point fault injection at production.
-Configure `AB_ENDPOINT`, `AB_CONTROL_TOKEN`, `AB_OBSERVER_ENDPOINT`,
-`AB_OBSERVER_TOKEN`, and the immutable 40-character `AB_DEPLOYMENT_SHA`, then:
+The required [implementation public interfaces](docs/implementation-interface-requirements.md)
+and [adapter contract](docs/conformance-contract.md) are not claimed implemented.
+Do not substitute the unprotected mock, a local working tree, or internal test
+helpers for a real boundary. Missing configuration **fails**, rather than skips.
 
-```powershell
-$env:AB_LIVE_SECURITY_TESTS = "I_ACKNOWLEDGE_ISOLATED_TEST_TARGET"
-.\.venv\Scripts\python.exe -m conformance.runner --profile integration --output artifacts
-# Equivalent per-case pytest entry point:
-.\.venv\Scripts\python.exe -m pytest -m integration -q
-```
+The integration workflow is manual-only on this repo's `main`, requires a
+`target_sha` input, verifies its pushed commit identity, and references a protected
+environment. It does not provision/start the implementation. A trusted operator
+must separately provide test and deployed artifacts from the same exact pushed SHA,
+with an independent observer:
 
-Missing integration configuration **fails**, rather than skipping. The default
-pytest profile deliberately deselects integration tests. Live tests never run
-implicitly in the foundation workflow. No resources are provisioned by this repo.
+- `AB_ENDPOINT`, `AB_CONTROL_TOKEN`: separate test build and isolated controls.
+- `AB_DEPLOYED_ENDPOINT`, `AB_DEPLOYED_TOKEN`: deployed build in disposable staging;
+  test controls must not be linked or enableable by runtime flags.
+- `AB_OBSERVER_ENDPOINT`, `AB_OBSERVER_TOKEN`: independent pushed-source/build,
+  audit/effect/network evidence and completeness.
+- `AB_DEPLOYMENT_SHA`, `AB_CONFORMANCE_SHA`: exact implementation and trusted suite
+  SHAs, plus `AB_LIVE_SECURITY_TESTS=I_ACKNOWLEDGE_ISOLATED_TEST_TARGET`.
 
-## Requirements, evidence, assumptions
+Only after explicit authorization and protected-environment setup, use
+`python -m conformance.runner --profile integration --output artifacts` or
+`python -m pytest -m integration`. Default pytest deselects integration.
+Never inject faults into a deployed/production artifact. Its control-absence
+probes run on the production build only in a disposable isolated staging namespace.
 
-| Category | Authority |
+## Requirements, evidence and assumptions
+
+| Category | Authority/status |
 |---|---|
-| Requirements | [Stable invariants](spec/security-invariants.yaml), schema, and requirements-driven assertions |
-| Local evidence | HTTP protocol simulator, positive controls, negative cases, mutation failures |
-| Local implementation evidence | Six independently authored fixtures accepted by the actual public schema and documented offline catalog CLI; no runtime security verdict |
-| Deployed evidence | Not obtained; requires the [conformance contract](docs/conformance-contract.md) |
-| Assumptions | Observer independence, deployed artifact identity, fault and probe fidelity; not proven by a simulator |
-| Enforcement | [Protection and deployment-gate instructions](docs/ci-protection.md); not yet configured or verified |
+| Safety requirements | [Stable invariants](spec/security-invariants.yaml) and [full handoff traceability](docs/traceability.md) |
+| DNS requirement | Only pinned A/AAAA for gateway.conformance.internal via resolver.conformance.internal; all other/external DNS blocked |
+| Local evidence | HTTP protocol models, deterministic allow/deny assertions and full mutation matrices |
+| Implementation evidence | None obtained in Phase 2; historical report 01 is not current pushed-SHA conformance |
+| Required interfaces | [Requirements only](docs/implementation-interface-requirements.md); no implementation changes |
+| Separation design | Coding agent: dev container + selected-repo Contents PAT, no Workflows; separate Gate App sole verified-ref writer |
+| Enforced protection | **Nothing claimed until verified**; owner remains trusted admin on both repos |
 
+The [protection design](docs/ci-protection.md) specifies owner actions, isolation/App/
+ruleset evidence and the `verified/*` record format. No settings have been changed
+or verified in this phase. A foundation pass cannot authorize a verified ref.
 See the [threat model](docs/threat-model.md),
-[mutation matrix](docs/mutation-testing.md), and
-[Phase 1 report](docs/reports/01-conformance-foundation.md).
+[mutation matrix](docs/mutation-testing.md) and
+[Phase 2 report](docs/reports/02-coverage-and-traceability.md).
 
-## Local implementation contract check
+## Fixture-schema portability helper
 
-The fixture generator explicitly maps logical capability IDs, scopes and versions
-to schema-valid physical identifiers without merging identities or broadening
-permissions. It preserves unapproved, retired, wrong-scope, missing-permission and
-privileged negative cases. Validate against the public schema without importing
-implementation functions or contacting any service:
+`conformance/catalog.py` generates six independent synthetic records and an
+injective logical-to-physical ID/scope/version/tool map. It may validate a
+separately obtained public schema snapshot:
 
 ```powershell
 .\.venv\Scripts\python.exe -m conformance.catalog `
-  --implementation-schema 'C:\Users\kapeltol\src-new\capability-registry\contracts\capability.schema.json' `
+  --implementation-schema artifacts\contracts\capability.schema.json `
   --output artifacts\implementation-contract
 ```
 
-Outputs are `catalog.json`, `identity-map.json` and `compatibility.json`. Successful
-schema compatibility is **not** a security pass: the result explicitly records
-`runtime_conformance: not_evaluated`. The generator is not a runtime adapter.
-External schema references are not fetched. Ordinary CI tests need no second
-checkout; the implementation-specific check above is an explicit separate command.
+This helper neither runs the implementation nor evaluates a conformance target.
+Its `compatibility.json` explicitly records `runtime_conformance: not_evaluated`;
+it can never satisfy the Gate. Public contract snapshots need independently
+recorded pushed-SHA provenance before being associated with a target. External
+schema references are not fetched. No implementation CLI is run in Phase 2.

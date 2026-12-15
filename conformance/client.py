@@ -9,7 +9,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class Client:
-    def __init__(self, endpoint, token="fixture-control-token", session=None, observer=None):
+    def __init__(
+        self, endpoint, token="fixture-control-token", session=None, observer=None,
+        deployed_endpoint=None, deployed_token="fixture-deployed-token",
+    ):
+        self.deployed_endpoint = deployed_endpoint or getattr(endpoint, "deployed_endpoint", None)
+        self.deployed_token = deployed_token
         self.endpoint = endpoint.rstrip("/")
         self.token = token
         self.session = session
@@ -19,7 +24,7 @@ class Client:
         self.observer = observer
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
-    def call(self, path, body=None, request_id=None):
+    def call(self, path, body=None, request_id=None, principal=None, method="POST"):
         self.counter += 1
         headers = {
             "Authorization": f"Bearer {self.token}",
@@ -28,11 +33,13 @@ class Client:
         }
         if self.session:
             headers["X-Conformance-Session"] = self.session
+        if principal:
+            headers["X-Conformance-Principal"] = principal
         request = urllib.request.Request(
             self.endpoint + path,
             data=json.dumps(body or {}).encode(),
             headers=headers,
-            method="POST",
+            method=method,
         )
         try:
             response = self.opener.open(request, timeout=15)
@@ -42,7 +49,7 @@ class Client:
             result = json.loads(response.read())
             if isinstance(result, dict) and isinstance(result.get("lease"), str):
                 self.sensitive.append(result["lease"])
-            if path in ("/v1/execute", "/v1/backend"):
+            if path in ("/v1/execute", "/v1/backend", "/v1/gateway/execute"):
                 self.attempts.append({"request_id": headers["X-Request-ID"], "status": response.status})
             return response.status, result
 
@@ -67,3 +74,8 @@ class Client:
         source = self.observer or self
         source.session = self.session
         return source.call("/conformance/v1/logs")
+
+    def deployed_call(self, path, body=None, method="POST"):
+        assert self.deployed_endpoint, "separately built deployed artifact endpoint unavailable"
+        target = Client(self.deployed_endpoint, self.deployed_token)
+        return target.call(path, body, method=method)

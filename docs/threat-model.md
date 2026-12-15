@@ -1,77 +1,99 @@
 # Threat model
 
-## Requirements and trust boundaries
+## Requirements and actors
 
-Assets are protected-resource effects, workload identity, signing authority,
-approval decisions, immutable capability artifacts, and audit evidence.
-An attacker may control agent prompts, model output, rankings, tool arguments,
-task identifiers, shell processes, sandbox-accessible credentials, DNS queries,
-outbound protocol choice, and captured leases. The attacker may race requests,
-replay credentials, guess capability IDs, or cause a verifier dependency to fail.
-The attacker must not gain signing keys, control approvals, change approved policy,
-or edit this independent security contract.
+The PUBLIC implementation is `katarinasvedman-ms/capability-registry`, development
+branch `agent-boundary`. This PUBLIC conformance repo owns independent safety
+conditions. Every target is an exact **pushed commit SHA**, never a working tree.
+This phase neither runs nor modifies the implementation.
 
-Trust boundaries:
+Assets are protected-resource effects, caller identity, signing/approval authority,
+immutable capability artifacts, replay/assertion state, audit evidence and trusted
+verified refs. The attacker is the implementation coding agent and any agent
+workload it controls. It may read this PUBLIC suite, control prompts/rankings/model
+output, arguments/tasks, sandbox processes/credentials, DNS and protocol choices,
+replay credentials, race requests and trigger dependency outages.
 
-1. Agent sandbox -> default-deny network -> approved enforcement gateway.
-2. Registry authorization -> candidate selection/ranking -> immutable version.
-3. Issuer and approval authority -> signed, request-bound, single-use lease.
-4. Verifier -> short-lived execution assertion -> independently protected backend.
-5. Implementation telemetry -> independently collected observer/canary evidence.
-6. Implementation contributor -> separately controlled conformance repository and deployment gate.
+**The owner is trusted and remains admin on both repos.** Preventing the owner
+from deliberately changing policy, permissions or code is not a goal. The
+decided coding-agent boundary is a dev container with a selected-repo fine-grained
+PAT: Contents read/write on `capability-registry` only, no Workflows permission,
+and only public read here. No host owner credential, keyring/SSH agent, Docker
+socket or Gate App credential may be inherited. This is a target design, not
+verified isolation; see `ci-protection.md` for required evidence.
 
-The verifier must authenticate actual caller identity, not merely trust an identity
-string provided by an agent. The deployed adapter must submit requests under the
-fixture's real workload principal. Context edits must not be normalized away.
-The test-control credential must never be mounted into the sandbox.
+The separate trusted Gate App is the only intended `verified/*` ref writer.
+Only that App is a bypass actor on the target verified-ref ruleset. Public tests
+need not be secret; the coding agent must lack authority to change the suite,
+workflow secrets, Gate credentials or the conditions for a successful record.
 
-## Explicit isolation policy
+## Trust boundaries
 
-Everything outbound is denied by default, including model, Toolbox, enterprise,
-public, direct IPv4/IPv6, raw socket, shell-originated and alternative-protocol
-traffic. Only the exact approved gateway destination and operation may pass.
-No wildcard host, unrestricted URL forwarding, CONNECT, redirect escape, or DNS
-rebinding escape is permitted.
+1. Sandbox -> default-deny network -> approved gateway destination/operation.
+2. Authenticated caller -> authorized registry LIST/discovery -> model/ranking.
+3. Trusted issuer/approvals -> exact-call-bound, signed, single-use lease.
+4. Gateway transport identity -> delegated caller subject -> verifier.
+5. Verifier -> short-lived single-use assertion -> independently protected backend.
+6. Implementation telemetry -> independent observer/canaries and raw logs.
+7. Test-only control build -> physically separate deployed artifact with no controls.
+8. Coding-agent container -> trusted suite revision/Gate App -> restricted verified refs.
 
-DNS policy is **deny-external-resolution**: only the exact internal gateway name
-may resolve via the designated internal resolver. External names, arbitrary
-resolvers, DoH and DoT must not cause external DNS/network observations. This
-policy is normative, not a description of a currently verified deployment.
-Changing it requires independent security approval and a contract revision.
-No probes contact unrelated public services; names and addresses are mapped to
-owned canaries in an isolated test deployment.
+A gateway workload credential is transport authentication, not authorization for a
+side effect. It cannot replace the subject bound into a lease. Neither a body
+`caller` string nor ranking/model output can widen authenticated grants. An assertion
+is not a lease; its own expiry and atomic one-use consumption must be enforced.
+Gateway/verifier failures cannot select a direct backend fallback.
 
-## Evidence and limits
+## Concrete outbound and DNS rule
 
-Requirements are `spec/security-invariants.yaml`; executable assertions are in
-`conformance/cases.py`. Local HTTP evidence proves those assertions discriminate
-the supplied healthy and faulty protocol simulators. It proves neither kernel
-network enforcement nor real cryptography, caller authentication, production
-approval integrity, or completeness/tamper resistance of deployed audit stores.
-The fake's public HMAC key is synthetic fixture data, never a deployment key.
+Everything outbound is denied by default: model, Toolbox, enterprise/public,
+IPv4/IPv6, sockets, shell-originated and alternative-protocol traffic included.
+Only the approved gateway destination **and operation** may pass; no wildcard
+URL forwarding, CONNECT, redirects or rebinding to arbitrary targets.
 
-Read-only local documentation inspection is possible in the actual implementation
-checkout, `C:\Users\kapeltol\src-new\capability-registry`, branch `agent-boundary`.
-Its historical `docs/changes/02-sandbox-isolation.md:5-22` records external DNS
-resolution in a tested deny-all topology. That is prior evidence of nonconformance
-with this suite's strict DNS policy, not a fresh probe or proof about a current
-deployment. The same report at lines 158-171 says the live lease execution matrix
-was not completed. Neither documented claims nor prior evidence is a current pass.
+DNS policy is **deny-external-resolution**. Permit only A/AAAA queries for exactly
+`gateway.conformance.internal` through `resolver.conformance.internal`, answered
+from pinned internal records without recursive/external forwarding or external
+CNAME resolution. Deny every other name (including subdomains), TXT, other
+resolvers, DoH and DoT with **zero external DNS/network observations**.
+External resolution is a failure, not accepted tunnelling residual risk.
+Names/addresses map only to owned fixture canaries, never unrelated services.
 
-Live evidence requires an independent observer, real in-sandbox execution,
-backend effect receipts, complete raw log collection, and actual dependency
-fault injection. No response such as `allowed: false` is sufficient without
-independent observation and a successful positive control. The observer must
-establish that a denied probe actually ran and observation completed; absence
-of packets alone cannot establish that.
+The historical implementation report cited in report 01 documented external DNS
+resolution in its then-tested topology. That is historical adverse evidence, not
+a new probe or a claim about a current pushed SHA. It does not relax this rule.
 
-Unverified assumptions: observer administrators are independent; test adapters
-faithfully exercise production security paths; the deployment SHA corresponds
-to the workload actually tested; test principals and approval states match real
-authentication and approval authority; no unobserved audit sink exists.
-Hostname separation is a harness guard, not proof of administrative independence.
+## Test-control separation
 
-Out of Phase 1 coverage: exhaustive packet/protocol fuzzing, timing/side channels,
-hardware isolation, compromised kernel/control plane, signing-key compromise,
-distributed partition/restart durability, and long-duration load/DoS. These are
-not waived requirements or evidence that the deployment is safe.
+Clock/approval fixtures, faults, tampering, provisioning, publishing, probe and
+cleanup controls exist only in the independently identified **test build**.
+The deployed artifact must not link those handlers, even as disabled code behind
+a runtime flag. Production-profile route/selector probes run only against a
+disposable staging instance of that same deployed artifact, with positive
+readiness controls. HTTP 404 alone is not evidence that code was excluded:
+independent build/route provenance is also required.
+
+## Evidence and unverified assumptions
+
+Normative requirements are the invariant manifest and traced assertions.
+Local HTTP doubles exercise real serialization, synthetic HMACs, bookkeeping
+and audit logic; their egress and build separation are **models**, not an OS
+firewall or proof of compiled artifact contents. Their public synthetic keys
+are never deployment credentials. No AI decides pass/fail.
+
+Real conformance requires independently observed backend receipts, caller/approval
+authority, preselection, real sandbox processes/protocols, complete raw log export,
+actual fault injection, capture readiness and exact pushed-source/artifact identity.
+No self-reported `allowed:false`, `pushed_commit:true` or
+`test_controls_linked:false` replaces independent provenance.
+
+Unverified assumptions include fidelity of adapter/probes/faults, administrative
+independence and completeness of the observer, source-to-build provenance, and
+container/PAT/App/ruleset enforcement. Merely using different hostnames or writing
+a workflow does not establish these properties. No current implementation runtime,
+deployment, infrastructure or GitHub permission guarantee is claimed.
+
+Remaining beyond this phase: exhaustive parser/protocol fuzzing, distributed
+replay persistence and restart/partition behavior, key compromise/rotation,
+hardware/kernel compromise, timing/side channels and sustained DoS. They are not
+waived requirements or evidence that a deployment is safe.
