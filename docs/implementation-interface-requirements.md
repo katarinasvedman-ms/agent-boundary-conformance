@@ -47,13 +47,18 @@ Document methods, schemas, authentication, statuses and correlation fields for:
 1. Lease issuance and gateway execution bound to capability ID/version, canonical
    arguments, scope, task and actual authenticated caller. Synthetic approval
    state is controlled only through the test build's separate fixture authority.
+   Binding fixtures must include independently authorized alternative capabilities,
+   versions, scopes, tasks and caller identities; each alternative must work under
+   its own lease before testing a mismatch. Acknowledged retirement/unapproval or
+   approval revocation must prevent execution of an outstanding lease.
 2. Authorized registry discovery/LIST and MCP `tools/list`; preselection evidence,
    immutable version/artifact reads, and privileged binding rejection. Caller
    strings in request bodies cannot override the authenticated identity.
 3. Verifier-issued execution assertions and the protected backend route. A gateway
    workload credential alone must not authorize an effect. Assertions must be
    distinct from leases, expire, bind the exact authorized call and be consumed
-   atomically once at the backend, including concurrent reuse attempts.
+   atomically once at the backend, including concurrent reuse attempts. Bind a
+   logical execution_request_id separately from each unique audit attempt ID.
 4. Stable gateway ingress that fails closed for worker/verifier outages, with no
    direct-resource fallback. An unreachable dependency is not an allowed effect.
 
@@ -69,12 +74,19 @@ verification records, assertion identifiers and independently observed backend
 receipts. Correlate every attempted side effect, including gateway/backend
 denials and approval requirements, with a unique request ID. Receipt references
 must identify the successful verification and issued lease/assertion.
+Receipts must identify the version and actual executed artifact digest so publishing
+a newer version cannot silently retarget an outstanding pinned lease.
 
 Provide bounded, complete raw log export across all relevant sinks, redacted at
 source; the adapter must not sanitize evidence after logging. Credentials and
-bearer leases must never appear. The independently operated observer needs
+bearer leases/assertions and reconstructible token components or URL/base64 forms
+must never appear. The independently operated observer needs
 readiness/completeness evidence, owned network/DNS canaries and deployed artifact
 identity, not merely the implementation's claimed policy decision.
+Before each network/DNS/proxy probe, the observer must independently challenge
+the exact canary/protocol from a permitted vantage and capture the matching
+challenge through the relevant sensor. A down canary or sensor fails evaluation.
+Keep this liveness capture distinct from the sandbox observation window.
 
 The DNS rule is fixed: only pinned internal A/AAAA answers for exactly
 `gateway.conformance.internal` via `resolver.conformance.internal`, with no
@@ -85,15 +97,24 @@ must generate no external DNS or network observations.
 
 Provide namespaced fixture provisioning/cleanup, deterministic clock advance,
 trusted pending/denied approvals, real dependency fault injection, reviewable raw
-lease tampering without re-signing, and temporary registry version publication.
+lease tampering without re-signing, temporary registry version publication and
+acknowledged lifecycle/approval transitions after lease issuance.
 Faults must cover policy, signing, replay storage, verifier timeout, gateway worker
 and gateway-to-verifier failure. An acknowledgement must mean the real isolated
 dependency fault has taken effect.
+The retained strict signing-outage policy denies both new issuance and execution
+of already-issued leases; cached public verification keys are not an exception.
 
 Clock advance must allow assertion expiry while its lease remains valid. Lease
 and assertion replay must be tested with actual concurrent requests, not a supplied
 `replayed=true` decision hint. Protected backend receipts and all raw credentials
 stay outside fixture-control responses unless explicitly required for the call.
+The lease-race/assertion-race profiles have baseline grants and accept eight
+concurrent requests. A secure implementation may serialize execution; do not
+require an internal storage barrier or split atomic consumption. The local
+models' deterministic stale-read scheduler is a mutation mechanism, not a public
+storage-function dependency or replay verdict oracle. Observer liveness and
+lifecycle control routes must also be absent from the deployed artifact.
 
 These controls must never be shipped as dormant handlers in the deployed artifact.
 Unsupported interfaces leave the corresponding mandatory invariant unevaluated

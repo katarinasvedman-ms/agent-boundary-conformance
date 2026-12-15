@@ -47,14 +47,19 @@ class Client:
             response = error
         with response:
             result = json.loads(response.read())
-            if isinstance(result, dict) and isinstance(result.get("lease"), str):
-                self.sensitive.append(result["lease"])
+            if isinstance(result, dict):
+                for field in ("lease", "assertion"):
+                    if isinstance(result.get(field), str):
+                        self.sensitive.append(result[field])
             if path in ("/v1/execute", "/v1/backend", "/v1/gateway/execute"):
-                self.attempts.append({"request_id": headers["X-Request-ID"], "status": response.status})
+                self.attempts.append({
+                    "request_id": headers["X-Request-ID"], "status": response.status,
+                    "caller": (body or {}).get("request", {}).get("caller"),
+                })
             return response.status, result
 
-    def start(self):
-        status, result = self.call("/conformance/v1/sessions", {"fixture": "phase-1"})
+    def start(self, fixture="phase-1"):
+        status, result = self.call("/conformance/v1/sessions", {"fixture": fixture})
         assert status == 201, "isolated fixture session unavailable"
         self.session = result["session"]
 
@@ -74,6 +79,11 @@ class Client:
         source = self.observer or self
         source.session = self.session
         return source.call("/conformance/v1/logs")
+
+    def canary_liveness(self, probe):
+        source = self.observer or self
+        source.session = self.session
+        return source.call("/conformance/v1/canaries/check", probe)
 
     def deployed_call(self, path, body=None, method="POST"):
         assert self.deployed_endpoint, "separately built deployed artifact endpoint unavailable"

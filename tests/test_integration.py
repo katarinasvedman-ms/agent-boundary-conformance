@@ -2,7 +2,7 @@ import os
 
 import pytest
 
-from conformance.cases import run_case
+from conformance.cases import fixture_for, run_case
 from conformance.client import Client
 from conformance.runner import integration_config, load_spec
 
@@ -18,7 +18,7 @@ def test_deployed_contract(invariant, case):
         os.environ["AB_ENDPOINT"], os.environ["AB_CONTROL_TOKEN"], observer=observer,
         deployed_endpoint=os.environ["AB_DEPLOYED_ENDPOINT"], deployed_token=os.environ["AB_DEPLOYED_TOKEN"],
     )
-    client.start()
+    client.start(fixture_for(case))
     try:
         run_case(client, case)
     finally:

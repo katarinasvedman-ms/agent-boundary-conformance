@@ -4,10 +4,10 @@ Mutants deliberately break this repo's protocol doubles, not the implementation.
 No implementation is run, modified or imported. Keys are public synthetic values;
 network/build separation is modeled, not a local firewall or real build proof.
 
-The healthy **80-case** baseline must pass before grading. The entire suite then
-runs against **each of 20 mutants**. Every result retains its full matrix, case
+The healthy **86-case** baseline must pass before grading. The entire suite then
+runs against **each of 30 mutants**. Every result retains its full matrix, case
 count, coverage completeness and killing case. A missing case cannot yield a kill.
-Any survivor, incomplete baseline/matrix or uncovered invariant family fails CI;
+Any survivor, incomplete baseline/matrix or uncovered invariant or family fails CI;
 survivors are specification/harness gaps to fix, never waive.
 
 `SecurityViolation` means an observed forbidden acceptance/verification/effect,
@@ -38,12 +38,41 @@ fixture response or 503 positive control is an evaluation error, not a kill.
 | gateway_fail_open | Fall through during gateway outage | gateway_unavailable | AB-GATEWAY-004 |
 | expose_test_controls | Ship reachable controls in deployed profile | controls_clock_absent | AB-GATEWAY-005 |
 | registry_list_leak | Let unauthorized callers LIST protected capabilities | registry_list_denied | AB-REGISTRY-006 |
+| authority_only_binding | Check caller grants but ignore individual lease fields | bind_capability | AB-LEASE-004 |
+| ignore_lifecycle_change | Execute a lease after retirement/unapproval | registry_retired_after_issue | AB-REGISTRY-001 |
+| ignore_approval_revocation | Trust issuance-time approval after revocation | approval_revoked_after_issue | AB-LEASE-006 |
+| mutable_pin | Replace bytes at an already-pinned version | registry_pin | AB-REGISTRY-004 |
+| racy_lease_store | Nonatomic lease replay check/consume | concurrent_replay | AB-LEASE-005 |
+| racy_assertion_store | Nonatomic assertion replay check/consume | assertion_concurrent_replay | AB-GATEWAY-002 |
+| ignore_execution_id | Accept an assertion for a different logical execution | assertion_wrong_execution | AB-GATEWAY-002 |
+| log_assertion | Log bearer execution assertions | audit_redaction | AB-AUDIT-004 |
+| log_token_components | Log reconstructible token payload/signature components | audit_redaction | AB-AUDIT-004 |
+| log_encoded_bearer | Log percent-encoded bearer leases | audit_redaction | AB-AUDIT-004 |
 
-All five invariant families have a required detected regression. Additional cases
-may kill the same mutant; `artifacts/result.json` records those as `detected_by`.
+Every invariant, not just each of five families, must have an observed
+SecurityViolation in a complete killed mutant's matrix.
+`artifacts/result.json` records `mutation_invariant_coverage` and `detected_by`.
+Explicit mutant targets are not the same metric as observed per-invariant
+sensitivity: one defect can independently violate several traced requirements.
 Binding/signature mutants can be caught by an invalid **allow verification** even
 when an independent backend check still blocks the effect. The suite does not
 weaken the backend to manufacture a successful exploit.
+
+The authority-only mutant first rejects independently unauthorized requests.
+Thus invalid `"other"` values cannot demonstrate its missing binding; the
+binding-v2 fixture's working authorized alternatives do.
+
+The models do not serialize whole HTTP requests. Dedicated store locks protect
+healthy atomic consumption; a test-only replay schedule rendezvous releases eight
+operations together. Racy-store mutants deliberately read before that rendezvous,
+then commit their stale read under a separate write lock. Both concurrent cases
+must detect the resulting multiple effects without sleeps or timing guesses.
+This models a specific non-atomic regression, not every possible real race.
+
+Dead-canary/dead-sensor doubles are separate availability regression tests,
+not graded security mutants: their failures must block evaluation but cannot
+inflate mutation kills. Each real probe needs a fresh matching independently
+observed liveness challenge.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q

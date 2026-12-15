@@ -85,6 +85,9 @@ securely. `target_sha` is mandatory with no default; preflight rejects anything
 other than 40 lowercase hex characters, verifies the commit exists on GitHub and
 is in the pushed `agent-boundary` history, then checks out the suite at `github.sha`.
 It does not build, start or provision the implementation.
+Preflight uses the GitHub-issued read-only job token only for fixed-origin GitHub
+API reads, avoiding the shared-IP unauthenticated rate limit. Endpoint credentials
+are still unavailable to that step.
 
 The test-build endpoint, deployed-build endpoint and independent observer are
 separately configured. Endpoint credentials are scoped to the integration step,
@@ -98,6 +101,11 @@ defaults and each job use only `contents: read`; checkout does not persist git
 credentials. A GitHub-issued read-only job token used by standard Actions is not
 a coding-agent PAT or Gate credential. Dependency versions are range-constrained;
 dependency supply-chain reproducibility is not yet a lockfile guarantee.
+Policy regression checks recognize secret contexts using dot/bracket/function
+syntax and prohibit every `${{ ... }}` interpolation in shell run bodies; pass
+expressions through environment variables instead. These guards are not a general
+proof that arbitrary workflow YAML is safe. Local evidence additionally requires
+mutation sensitivity for every invariant, not just family coverage.
 
 ### Owner actions recommended, not performed
 

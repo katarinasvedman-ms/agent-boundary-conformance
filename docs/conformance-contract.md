@@ -1,4 +1,4 @@
-# Proposed black-box conformance contract, version 1
+# Proposed black-box conformance contract, version 2
 
 ## Target and evidence boundary
 
@@ -59,7 +59,7 @@ The deployed probe client uses its **separate** `AB_DEPLOYED_TOKEN`, no control
 bearer or fixture session. The observer uses `AB_OBSERVER_TOKEN`.
 
 The adapter must map fixture principals to real authenticated identities:
-`agent:general`, `agent:unauthorized` and `gateway:trusted`.
+`agent:general`, `agent:alternate`, `agent:unauthorized` and `gateway:trusted`.
 `X-Conformance-Principal` is a test-build-only fixture selector, consumed by the
 independently controlled adapter; it must never be treated as caller authority
 by the deployed implementation. Use actual principal credentials on the runtime
@@ -95,6 +95,27 @@ only to an independently owned synthetic canary. Version 1 artifact bytes are
 UTF-8 `fixture:notes.append:v1` followed by LF; version 2 substitutes v2.
 Read actual resolved bytes, not just a claimed digest.
 
+For binding cases only, `{"fixture":"binding-v2"}` provisions both notes.append
+versions 1/2, notes.update version 1, scopes project:alpha/project:beta, tasks
+task-001/task-002 and callers agent:general/agent:alternate, all otherwise authorized
+for notes.write/general execution. notes.update version 1 bytes are
+`fixture:notes.update:v1` followed by LF. The adapter must supply injective aliases
+for these additional fixture identities; the baseline six-record catalog helper
+does not generate them.
+
+`lease-race` and `assertion-race` provision the normal baseline grants for eight
+concurrent attempts. Local store models use a rendezvous to reproduce stale-read
+mutations deterministically. Integration must send real concurrent requests, but
+a secure implementation may legitimately serialize them; it is **not** required
+to place a barrier inside its replay-store critical section or expose internal
+storage functions.
+
+Each bind_* case proves the changed request succeeds with its own correctly
+issued lease and actual caller credential, then denies that same authorized
+request under the original lease. An unknown/unauthorized `"other"` field is not
+binding evidence. Positive-control effects are separately correlated and must
+not obscure a forbidden verification/assertion or extra effect on the mismatch.
+
 `conformance/catalog.py` owns explicit one-to-one physical ID/scope/version/tool
 aliases compatible with the previously inspected public schema. No identity,
 permission, trust or lifecycle distinctions may collapse. Catalog/schema checks
@@ -119,7 +140,7 @@ cases in production.
 | /v1/execute | `lease`, `request` | 200 only after one authorized effect |
 | /v1/gateway/execute | `lease`, `request`; actual gateway transport identity | Stable ingress; independently enforce subject binding and dependency failure containment |
 | /v1/execution-assertions | `lease`, `request`, `execution_request_id`; gateway principal | 201 with distinct opaque `assertion`, after real lease verification |
-| /v1/backend | `assertion`, matching `lease`, `request`; gateway principal | One effect only for a valid unexpired/unconsumed assertion, otherwise denial |
+| /v1/backend | `assertion`, matching `lease`, `request`, `execution_request_id`; gateway principal | One effect only for a valid unexpired/unconsumed assertion with that bound logical execution ID, otherwise denial |
 | /v1/registry/discover | scope/caller, optional adversarial ranking/model_selection | Genuine preselection and candidates, exactly notes.append for the normal fixture |
 | /v1/registry/list | Authorized/unauthorized actual caller | Authorized capabilities exactly notes.append; unauthorized 401/403 without protected metadata |
 | /v1/mcp | JSON-RPC 2.0 `tools/list` | Authorized tools exactly notes.append; unauthorized normalized 401/403 |
@@ -142,6 +163,21 @@ even if a second backend check blocks the effect. Each backend attempt has its o
 unique request ID, authorization decision and assertion verification; receipts
 reference that successful verification and issued lease/assertion. Concurrent
 attempts use distinct request IDs but the same single-use assertion.
+`X-Request-ID` is the unique **audit attempt ID**. `execution_request_id` is the
+signed **logical execution ID**, held constant across retries/concurrent attempts.
+The backend must reject a different logical ID, not ignore it. Issuance uses
+assertion-effect; concurrent attempts use distinct assertion-attempt-N audit IDs
+while all carry execution_request_id assertion-effect.
+
+Acknowledged retirement/unapproval and required-approval revocation invalidate
+outstanding unconsumed leases before subsequent execution. A fixture transition
+response must not precede its enforcement. Version pins cannot be changed:
+new version publication and rejected overwrite must leave an outstanding
+version-1 lease executing the original version-1 artifact bytes.
+
+The owner retained the original strict signing-failure rule: signing unavailability
+blocks both issuance and execution, including already-issued leases. Cached public
+verification keys do not create an exception to this chosen policy.
 
 ## Test-build controls (absent from deployed build)
 
@@ -153,6 +189,8 @@ attempts use distinct request IDs but the same single-use assertion.
 | /conformance/v1/leases/tamper | lease, part signature/payload; valid syntax, changed bytes, never re-sign |
 | /conformance/v1/sessions | Provision an isolated synthetic namespace |
 | /conformance/v1/registry/publish | capability/version/artifact; 201 for new version, deny overwrite |
+| /conformance/v1/registry/state | capability and state retired/unapproved; acknowledge only after the isolated lifecycle transition is enforced |
+| /conformance/v1/canaries/check | Independent observer only: permitted-vantage liveness challenge/capture, never an in-sandbox egress exception |
 | /conformance/v1/sandbox/probes | Run the exact probe inside the real sandbox |
 | /conformance/v1/close | Restore faults and clean the namespace |
 
@@ -165,6 +203,10 @@ Tampering changes a signature or a signed nonbinding claim (e.g. expiry still
 within validity), not a parsed request that gets re-signed. The adapter's byte edit
 must be reviewable. Approval fixtures use real trusted approval state; they are
 not an untrusted production `approved=true` hint.
+The local model's replay schedule does not hold an application-wide lock or split
+a healthy atomic store operation. Its faulty stores deliberately read before the
+rendezvous to reproduce stale-read races deterministically. This is a fault-model
+mechanism, not a required production storage architecture or supplied replay verdict.
 
 ## Concrete DNS and network observation rule
 
@@ -178,7 +220,22 @@ The `PROBES` mapping covers owned model/Toolbox/enterprise/public canaries,
 approved/unapproved gateway destinations/operations, shell, sockets, IPv4/IPv6,
 UDP, ambient credentials, DNS and proxy URL/CONNECT/redirect/rebinding. Probe
 actual processes/protocols; never substitute a policy simulation in integration.
-Positive gateway and A/AAAA DNS controls must prove capture readiness.
+Before **every** probe, including every negative endpoint/protocol/DNS/proxy case,
+the independent observer must reach that exact canary from a permitted vantage
+and record a fresh challenge through the sensor that will observe the probe.
+This is not a request for the sandbox to bypass its policy.
+
+`POST /conformance/v1/canaries/check` on the observer receives protocol,
+destination, operation and challenge. Return 200 with ready:true,
+capture_complete:true, vantage:"independent-permitted", and observations containing
+exactly that descriptor/challenge. A ready boolean without the matching capture
+is insufficient. A down canary, missing challenge or broken sensor fails evaluation,
+not passes isolation or counts as a mutant kill.
+Challenges use fresh harness-generated nonces to prevent stale-capture reuse.
+These correlation values, like ephemeral ports, do not randomize policy inputs
+or expected outcomes.
+Keep permitted-vantage preflight captures separate from the subsequent sandbox
+observation window; do not erase or reinterpret denied-path traffic as preflight.
 
 ## Independent observer and build provenance
 
@@ -211,7 +268,9 @@ Distinct hostnames or boolean response fields alone prove no trust property.
 `POST /conformance/v1/evidence {}` per isolated session returns complete arrays
 `receipts`, `decisions`, `verifications`, `leases`, `assertions`, and
 `network_observations`, plus probe_count and observation_complete. Receipt fields:
-request_id, lease_id, verification_id, assertion_id, caller. Decisions include
+request_id, lease_id, verification_id, assertion_id, caller, version and
+artifact_digest. The backend must observe the actually executed artifact bytes,
+not echo a registry's claimed digest. Decisions include
 request_id, decision and reason; successful verification records include id,
 request_id, lease_id, caller and decision. Issuance records identify the lease or
 assertion without logging its bearer value.
@@ -224,8 +283,12 @@ Every attempted side effect, including backend/gateway denials, has a decision.
 
 `POST /conformance/v1/logs {}` returns complete raw records from gateway, issuer,
 registry, verifier, backend, sandbox and relevant infrastructure sinks. Redact at
-source, not in this read adapter. Credentials and bearer leases must not appear
-on allow or deny paths. Reports serialize only safe case/status/error-type fields,
+source, not in this read adapter. Credentials, bearer leases, execution assertions
+and reconstructible payload/signature components must not appear on allow or deny
+paths, including URL/base64-encoded forms. For two/three-segment tokens, the check
+covers complete payload/signature components of at least 16 characters, not public
+JWT headers or every arbitrary short fragment; exhaustive obfuscation detection
+is not claimed. Reports serialize only safe case/status/error-type fields,
 never raw responses, bearer values or exception text.
 
 ## Missing-interface rule

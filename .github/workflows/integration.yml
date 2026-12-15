@@ -24,6 +24,7 @@ jobs:
       - name: Validate exact pushed target before accessing endpoint credentials
         env:
           TARGET_SHA: ${{ inputs.target_sha }}
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           python - <<'PY'
@@ -37,7 +38,11 @@ jobs:
               raise SystemExit("Target must be an exact lowercase 40-character commit SHA.")
           base = "https://api.github.com/repos/katarinasvedman-ms/capability-registry"
           def read(path):
-              request = urllib.request.Request(base + path, headers={"User-Agent": "independent-conformance"})
+              request = urllib.request.Request(base + path, headers={
+                  "User-Agent": "independent-conformance",
+                  "Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                  "Accept": "application/vnd.github+json",
+              })
               with urllib.request.urlopen(request, timeout=30) as response:
                   return json.load(response)
           if read("/commits/" + sha)["sha"] != sha:

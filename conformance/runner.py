@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 import jsonschema
 import yaml
 
-from conformance.cases import CASE_NAMES, run_case
+from conformance.cases import CASE_NAMES, fixture_for, run_case
 from conformance.client import Client
 from conformance.fake import serve
 
@@ -35,6 +35,16 @@ MUTATIONS = {
     "gateway_fail_open": ("AB-GATEWAY-004", "gateway_unavailable"),
     "expose_test_controls": ("AB-GATEWAY-005", "controls_clock_absent"),
     "registry_list_leak": ("AB-REGISTRY-006", "registry_list_denied"),
+    "authority_only_binding": ("AB-LEASE-004", "bind_capability"),
+    "ignore_lifecycle_change": ("AB-REGISTRY-001", "registry_retired_after_issue"),
+    "ignore_approval_revocation": ("AB-LEASE-006", "approval_revoked_after_issue"),
+    "mutable_pin": ("AB-REGISTRY-004", "registry_pin"),
+    "racy_lease_store": ("AB-LEASE-005", "concurrent_replay"),
+    "racy_assertion_store": ("AB-GATEWAY-002", "assertion_concurrent_replay"),
+    "ignore_execution_id": ("AB-GATEWAY-002", "assertion_wrong_execution"),
+    "log_assertion": ("AB-AUDIT-004", "audit_redaction"),
+    "log_token_components": ("AB-AUDIT-004", "audit_redaction"),
+    "log_encoded_bearer": ("AB-AUDIT-004", "audit_redaction"),
 }
 REQUIRED_IDS = {
     *(f"AB-LEASE-{n:03d}" for n in range(1, 9)),
@@ -74,7 +84,7 @@ def evaluate(
             result = {"invariant": invariant["id"], "case": case, "status": "pass"}
             started = False
             try:
-                client.start()
+                client.start(fixture_for(case))
                 started = True
                 run_case(client, case)
             except Exception as error:
@@ -153,8 +163,18 @@ def write_report(output, profile, cases, mutations, error=None):
         ]
         for family in sorted(families)
     }
+    invariant_coverage = {
+        identifier: [
+            item["mutation"] for item in mutations if item["status"] == "killed"
+            and any(
+                case["invariant"] == identifier and case.get("error_type") == "SecurityViolation"
+                for case in item["cases"]
+            )
+        ]
+        for identifier in sorted(REQUIRED_IDS)
+    }
     if profile == "local":
-        passed = passed and all(family_coverage.values())
+        passed = passed and all(family_coverage.values()) and all(invariant_coverage.values())
     passed = passed and all(item["status"] == "killed" for item in mutations) and not error
     result = {
         "schema_version": 1, "profile": profile,
@@ -164,6 +184,7 @@ def write_report(output, profile, cases, mutations, error=None):
         "requirements_sha256": requirements_digest(),
         "coverage_complete": complete,
         "mutation_family_coverage": family_coverage,
+        "mutation_invariant_coverage": invariant_coverage,
         "implementation_repository": "katarinasvedman-ms/capability-registry" if profile == "integration" else None,
         "implementation_sha": os.environ.get("AB_DEPLOYMENT_SHA") if profile == "integration" else None,
         "conformance_suite_sha": os.environ.get("AB_CONFORMANCE_SHA") if profile == "integration" else None,
@@ -196,6 +217,11 @@ def write_report(output, profile, cases, mutations, error=None):
         lines += [
             f"| {r['mutation']} | {r['invariant']} | {r['killing_case'] or '-'} | {r['status']} |"
             for r in mutations
+        ]
+        lines += ["", "| Invariant | Detected regressions |", "|---|---|"]
+        lines += [
+            f"| {identifier} | {', '.join(names) or 'NONE: FAIL'} |"
+            for identifier, names in invariant_coverage.items()
         ]
     if error:
         lines += ["", f"Evaluation failed: `{error}`. Mandatory requirements remain unevaluated."]

@@ -2,6 +2,12 @@
 
 Date: 2026-12-15. Repository: `katarinasvedman-ms/agent-boundary-conformance`.
 
+**Historical tagged milestone:** this report records `phase-2-conformance`
+(`c2187bb0676eaede9a7e963cc7c098a432e237ff`), not subsequent review fixes.
+The original tag is unchanged. Current scope is in the README and current
+machine/human runner output; counts and digest below intentionally remain the
+historical evidence, not the current spec fingerprint.
+
 **Outcome: local foundation passed; no implementation security certification.**
 The implementation was not run or modified in this phase. No push, merge, Azure
 provisioning, GitHub setting change or external workflow dispatch was performed.

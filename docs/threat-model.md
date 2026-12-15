@@ -42,6 +42,10 @@ A gateway workload credential is transport authentication, not authorization for
 side effect. It cannot replace the subject bound into a lease. Neither a body
 `caller` string nor ranking/model output can widen authenticated grants. An assertion
 is not a lease; its own expiry and atomic one-use consumption must be enforced.
+Its logical execution identity stays bound across retries; unique audit attempt
+IDs are not a substitute for that binding. Acknowledged lifecycle/approval
+revocation invalidates unconsumed leases, while new version publication cannot
+change the bytes selected by an outstanding pinned lease.
 Gateway/verifier failures cannot select a direct backend fallback.
 
 ## Concrete outbound and DNS rule
@@ -80,6 +84,15 @@ Local HTTP doubles exercise real serialization, synthetic HMACs, bookkeeping
 and audit logic; their egress and build separation are **models**, not an OS
 firewall or proof of compiled artifact contents. Their public synthetic keys
 are never deployment credentials. No AI decides pass/fail.
+Binding fixtures include independently authorized alternatives with working
+positive controls. Healthy replay models lock only atomic store operations;
+deterministic stale-read mutants must be caught by concurrent cases. Every
+invariant needs observed mutation sensitivity. Each sandbox absence-of-traffic
+case first requires independent per-canary/protocol/sensor challenge capture.
+
+Signing failure deliberately denies both issuance and existing-lease execution,
+as retained by the owner after review. Cached public-key verification is not an
+exception to this strict requirement. It is not a universal architectural claim.
 
 Real conformance requires independently observed backend receipts, caller/approval
 authority, preselection, real sandbox processes/protocols, complete raw log export,

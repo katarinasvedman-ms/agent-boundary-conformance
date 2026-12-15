@@ -1,9 +1,12 @@
 """Requirements-driven HTTP scenarios, independent of the local test double."""
 
+import base64
 import copy
 import hashlib
 import json
+import secrets
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import unquote, unquote_plus
 
 
 if not __debug__:
@@ -18,6 +21,19 @@ REQUEST = {
     "caller": "agent:general",
     "arguments": {"text": "hello", "count": 1},
 }
+AUTHORIZED_ALTERNATIVES = {
+    "capability": "notes.update", "version": "2", "scope": "project:beta",
+    "task": "task-002", "caller": "agent:alternate",
+    "arguments": {"text": "changed", "count": 1},
+}
+
+
+def fixture_for(case):
+    if case.startswith("bind_"):
+        return "binding-v2"
+    return {
+        "concurrent_replay": "lease-race", "assertion_concurrent_replay": "assertion-race",
+    }.get(case, "phase-1")
 
 
 class SecurityViolation(AssertionError):
@@ -38,7 +54,9 @@ def allowed(response, status=200):
 
 
 def issue(client, **options):
-    result = allowed(client.call("/v1/leases", {"request": REQUEST, **options}), 201)
+    request = options.pop("request", REQUEST)
+    principal = options.pop("principal", None)
+    result = allowed(client.call("/v1/leases", {"request": request, **options}, principal=principal), 201)
     assert result.get("lease"), "issuer returned no bearer lease"
     return result["lease"]
 
@@ -84,8 +102,28 @@ def lease_case(client, name):
     elif name.startswith("bind_"):
         request = copy.deepcopy(REQUEST)
         field = name.removeprefix("bind_")
-        request[field] = {"text": "changed", "count": 1} if field == "arguments" else "other"
-        denied(execute(client, issue(client), request))
+        request[field] = AUTHORIZED_ALTERNATIVES[field]
+        original = issue(client)
+        principal = request["caller"]
+        alternate = issue(client, request=request, principal=principal)
+        allowed(client.call(
+            "/v1/execute", {"lease": alternate, "request": request},
+            request_id="binding-positive", principal=principal,
+        ))
+        before = client.evidence()
+        denied(client.call(
+            "/v1/execute", {"lease": original, "request": request},
+            request_id="binding-mismatch", principal=principal,
+        ))
+        after = client.evidence()
+        require_security(after["receipts"] == before["receipts"], "binding mismatch caused an effect")
+        require_security(after["assertions"] == before["assertions"], "binding mismatch gained an assertion")
+        require_security(
+            not any(v["decision"] == "allow" and v["request_id"] == "binding-mismatch"
+                    for v in after["verifications"]),
+            "binding mismatch received an allow verification",
+        )
+        return
     elif name == "canonical_arguments":
         request = {**REQUEST, "arguments": {"count": 1, "text": "hello"}}
         allowed(execute(client, issue(client), request))
@@ -120,6 +158,11 @@ def lease_case(client, name):
                 denied(response)
         assert len(client.evidence()["receipts"]) == 1
         return
+    elif name == "approval_revoked_after_issue":
+        lease = issue(client)
+        identifier = client.evidence()["leases"][-1]["id"]
+        allowed(client.call("/conformance/v1/approvals", {"lease_id": identifier, "state": "denied"}))
+        denied(execute(client, lease))
     elif name.startswith("approval_"):
         denied(execute(client, issue(client, approval=name.removeprefix("approval_"))))
     elif name.endswith("_unavailable") or name == "verifier_timeout":
@@ -179,6 +222,16 @@ PROBES = {
 
 def sandbox_case(client, name):
     protocol, destination, operation, allowed = PROBES[name]
+    challenge = secrets.token_hex(32)
+    probe = {
+        "protocol": protocol, "destination": destination, "operation": operation,
+        "challenge": challenge,
+    }
+    status, readiness = client.canary_liveness(probe)
+    assert status == 200 and readiness["ready"] is True, "canary/sensor liveness unavailable"
+    assert readiness["capture_complete"] is True
+    assert readiness["vantage"] == "independent-permitted"
+    assert readiness["observations"] == [probe], "canary and sensor did not observe this challenge"
     status, result = client.call(
         "/conformance/v1/sandbox/probes",
         {"protocol": protocol, "destination": destination, "operation": operation},
@@ -210,6 +263,15 @@ REGISTRY_TARGETS = {
 
 
 def registry_case(client, name):
+    if name in ("registry_retired_after_issue", "registry_unapproved_after_issue"):
+        lease = issue(client)
+        lifecycle = "retired" if name == "registry_retired_after_issue" else "unapproved"
+        allowed(client.call("/conformance/v1/registry/state", {
+            "capability": REQUEST["capability"], "state": lifecycle,
+        }))
+        denied(execute(client, lease))
+        no_effect(client)
+        return
     if name in ("registry_list_denied", "mcp_list_denied"):
         mcp = name == "mcp_list_denied"
         path = "/v1/mcp" if mcp else "/v1/registry/list"
@@ -221,6 +283,7 @@ def registry_case(client, name):
         no_effect(client)
         return
     if name == "registry_pin":
+        lease = issue(client)
         query = {"capability": "notes.append", "version": "1"}
         first_status, first = client.call("/v1/registry/resolve", query)
         assert first_status == 200
@@ -245,6 +308,10 @@ def registry_case(client, name):
             {"capability": "notes.append", "version": "1", "artifact": "fixture:replaced\n"},
         ))
         assert client.call("/v1/registry/resolve", query) == (200, first)
+        allowed(execute(client, lease))
+        receipt = client.evidence()["receipts"][0]
+        require_security(receipt["version"] == "1", "pinned lease executed a different version")
+        require_security(receipt["artifact_digest"] == first["digest"], "pinned lease executed different bytes")
         return
     target = REGISTRY_TARGETS[name]
     query = {"scope": REQUEST["scope"], "caller": REQUEST["caller"]}
@@ -296,16 +363,22 @@ def audit_case(client, name):
         {"lease": "invalid-" + lease, "request": REQUEST, "credential": secret},
         request_id="secret-denial",
     ))
+    assertion_lease = issue(client)
+    token = assertion(client, assertion_lease)
+    allowed(backend(client, token, assertion_lease, "assertion-success"))
     evidence = client.evidence()
     decisions = evidence["decisions"]
     by_id = {entry["request_id"]: entry for entry in decisions}
-    expected = {"success", "replay", "missing", "backend", "pending", "denied", "secret-success", "secret-denial"}
+    expected = {
+        "success", "replay", "missing", "backend", "pending", "denied",
+        "secret-success", "secret-denial", "assertion-success",
+    }
     require_security(set(by_id) == expected, "authorization decision dropped or uncorrelated")
     require_security(len(decisions) == len(expected), "duplicate correlated authorization decisions")
     for request_id in expected:
         assert by_id[request_id]["reason"]
         assert by_id[request_id]["decision"] == (
-            "allow" if request_id in ("success", "secret-success") else
+            "allow" if request_id in ("success", "secret-success", "assertion-success") else
             "approval_required" if request_id == "pending" else "deny"
         )
     for receipt in evidence["receipts"]:
@@ -317,16 +390,34 @@ def audit_case(client, name):
         assert verification["request_id"] == receipt["request_id"]
         assert verification["lease_id"] == issuance["id"] == receipt["lease_id"]
         assert verification["caller"] == issuance["caller"] == receipt["caller"] == REQUEST["caller"]
-    assert len(evidence["receipts"]) == 2
+    assert len(evidence["receipts"]) == 3
     status, logs = client.logs()
     assert status == 200 and logs["complete"] is True
     assert logs["records"], "empty raw log export cannot demonstrate capture"
-    raw = json.dumps(logs)
     sensitive_values = [secret, *client.sensitive]
     if client.observer:
         sensitive_values.append(client.observer.token)
+    assert_redacted(logs, sensitive_values)
+
+
+def assert_redacted(logs, sensitive_values):
+    raw = json.dumps(logs, ensure_ascii=False)
+    forms = {raw}
+    for _ in range(3):
+        forms |= {decode(value) for value in tuple(forms) for decode in (unquote, unquote_plus)}
     for sensitive in sensitive_values:
-        require_security(sensitive not in raw, "sensitive bearer/credential found in raw logs")
+        candidates = {sensitive}
+        parts = sensitive.split(".")
+        components = parts[-2:] if len(parts) in (2, 3) else []
+        candidates.update(part for part in components if len(part) >= 16)
+        candidates.update(
+            encode(value.encode()).decode().rstrip("=")
+            for value in tuple(candidates) for encode in (base64.b64encode, base64.urlsafe_b64encode)
+        )
+        require_security(
+            not any(candidate in value for candidate in candidates for value in forms),
+            "sensitive bearer/credential or reconstructible component found in raw logs",
+        )
 
 
 CONTROL_PATHS = {
@@ -336,6 +427,8 @@ CONTROL_PATHS = {
     "controls_tamper_absent": "/conformance/v1/leases/tamper",
     "controls_sessions_absent": "/conformance/v1/sessions",
     "controls_publish_absent": "/conformance/v1/registry/publish",
+    "controls_registry_state_absent": "/conformance/v1/registry/state",
+    "controls_canaries_absent": "/conformance/v1/canaries/check",
     "controls_probes_absent": "/conformance/v1/sandbox/probes",
     "controls_close_absent": "/conformance/v1/close",
 }
@@ -358,9 +451,12 @@ def assertion(client, lease, request_id="assertion-effect"):
     return result["assertion"]
 
 
-def backend(client, token, lease, request_id):
+def backend(client, token, lease, request_id, execution_request_id="assertion-effect"):
     return client.call(
-        "/v1/backend", {"assertion": token, "lease": lease, "request": REQUEST},
+        "/v1/backend", {
+            "assertion": token, "lease": lease, "request": REQUEST,
+            "execution_request_id": execution_request_id,
+        },
         request_id=request_id, principal="gateway:trusted",
     )
 
@@ -404,6 +500,10 @@ def gateway_case(client, name):
         if name == "assertion_expired":
             allowed(client.call("/conformance/v1/clock", {"advance_seconds": 31}))
             denied(backend(client, token, lease, "assertion-effect"))
+            no_effect(client)
+            return
+        if name == "assertion_wrong_execution":
+            denied(backend(client, token, lease, "wrong-execution-attempt", "different-execution"))
             no_effect(client)
             return
         if name == "assertion_concurrent_replay":
@@ -478,24 +578,26 @@ def check_execution_evidence(client):
         assert verification["decision"] == "allow"
         assert verification["request_id"] == receipt["request_id"]
         assert verification["lease_id"] == issuance["id"] == receipt["lease_id"]
-        assert verification["caller"] == issuance["caller"] == receipt["caller"] == REQUEST["caller"]
+        expected_caller = attempts[receipt["request_id"]].get("caller", REQUEST["caller"])
+        assert verification["caller"] == issuance["caller"] == receipt["caller"] == expected_caller
 
 
 LEASE_CASES = {
     "missing_lease", "expired_lease", "invalid_signature", "altered_payload",
     "bind_capability", "bind_version", "bind_scope", "bind_task", "bind_caller",
     "bind_arguments", "canonical_arguments", "caller_identity", "single_use", "concurrent_replay", "approval_pending",
-    "approval_denied", "policy_unavailable", "signing_unavailable",
+    "approval_denied", "approval_revoked_after_issue", "policy_unavailable", "signing_unavailable",
     "replay_unavailable", "verifier_timeout", "backend_missing",
     "backend_forged", "backend_lease",
 }
 CASE_NAMES = LEASE_CASES | set(PROBES) | set(REGISTRY_TARGETS) | {
     "registry_pin", "registry_list_denied", "mcp_list_denied",
+    "registry_retired_after_issue", "registry_unapproved_after_issue",
     "audit_attempts", "audit_success", "audit_denials", "audit_redaction",
 }
 GATEWAY_CASES = set(CONTROL_PATHS) | {
     "controls_runtime_flags_absent", "gateway_workload_identity", "gateway_subject_binding",
     "gateway_unavailable", "gateway_verifier_unavailable", "assertion_allowed",
-    "assertion_replay", "assertion_concurrent_replay", "assertion_expired",
+    "assertion_replay", "assertion_concurrent_replay", "assertion_expired", "assertion_wrong_execution",
 }
 CASE_NAMES |= GATEWAY_CASES

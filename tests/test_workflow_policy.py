@@ -22,7 +22,8 @@ def enforce_policy(workflow):
     assert isinstance(triggers, dict)
     assert "pull_request_target" not in triggers and "workflow_run" not in triggers
     assert workflow["permissions"] == {"contents": "read"}
-    privileged = "secrets." in json.dumps(workflow) or any(
+    expressions = re.findall(r"\$\{\{(.*?)\}\}", json.dumps(workflow), flags=re.DOTALL)
+    privileged = any(re.search(r"\bsecrets\b", value, re.IGNORECASE) for value in expressions) or any(
         "environment" in job for job in workflow["jobs"].values()
     )
     if privileged:
@@ -44,7 +45,7 @@ def enforce_policy(workflow):
                 if step["uses"].startswith("actions/checkout@"):
                     assert step["with"]["persist-credentials"] == "false"
                     assert step["with"]["ref"] == "${{ github.sha }}"
-            assert "inputs." not in step.get("run", "")
+            assert "${{" not in step.get("run", "")
 
 
 @pytest.mark.parametrize("name", ["conformance.yml", "integration.yml"])
@@ -73,5 +74,25 @@ def test_workflow_policy_rejects_privilege_regressions(fault):
         job["if"] = "true"
     else:
         job["steps"][0]["run"] = "echo '${{ inputs.target_sha }}'"
+    with pytest.raises(AssertionError):
+        enforce_policy(workflow)
+
+
+@pytest.mark.parametrize("expression", [
+    "${{ secrets['X'] }}", "${{ toJSON(secrets) }}", "${{ sEcReTs.X }}",
+])
+def test_pr_workflow_rejects_all_secret_expression_syntax(expression):
+    workflow = read_workflow("conformance.yml")
+    workflow["jobs"]["foundation"]["env"] = {"TOKEN": expression}
+    with pytest.raises(AssertionError):
+        enforce_policy(workflow)
+
+
+@pytest.mark.parametrize("expression", [
+    "${{ github.event.pull_request.title }}", "${{ github.sha }}", "${{ inputs.target_sha }}",
+])
+def test_run_scripts_reject_all_expression_interpolation(expression):
+    workflow = read_workflow("conformance.yml")
+    workflow["jobs"]["foundation"]["steps"].append({"run": f"echo '{expression}'"})
     with pytest.raises(AssertionError):
         enforce_policy(workflow)

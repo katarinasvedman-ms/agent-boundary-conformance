@@ -2,7 +2,7 @@ import copy
 
 import pytest
 
-from conformance.cases import SecurityViolation, denied, run_case
+from conformance.cases import SecurityViolation, denied, fixture_for, run_case
 from conformance.client import Client
 from conformance.fake import serve
 from conformance.runner import MUTATIONS, evaluate, load_spec, main, mutation_checks
@@ -20,7 +20,7 @@ def endpoint():
 @pytest.mark.parametrize("invariant,case", CASES, ids=[case for _, case in CASES])
 def test_local_contract(endpoint, invariant, case):
     client = Client(endpoint)
-    client.start()
+    client.start(fixture_for(case))
     try:
         run_case(client, case)
     finally:
@@ -46,6 +46,15 @@ def test_every_family_has_a_detected_regression(campaign):
     covered = {
         item["invariant"].rsplit("-", 1)[0]
         for item in campaign.values() if item["status"] == "killed"
+    }
+    assert covered == required
+
+
+def test_every_invariant_has_a_detected_regression(campaign):
+    required = {invariant for invariant, _ in CASES}
+    covered = {
+        case["invariant"] for mutant in campaign.values() if mutant["status"] == "killed"
+        for case in mutant["cases"] if case.get("error_type") == "SecurityViolation"
     }
     assert covered == required
 
