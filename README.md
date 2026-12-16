@@ -8,11 +8,66 @@ The coding agent may read the suite but must not control the safety conditions.
 No implementation tests/internal functions are imported; no AI decides pass/fail.
 
 **Current evidence is local protocol simulation, not implementation certification.**
-The suite defines **29 mandatory invariants, 86 cases and 30 mutants** across
+The suite defines **29 mandatory invariants, 80 cases and 20 mutants** across
 AB-LEASE, AB-SANDBOX, AB-REGISTRY, AB-GATEWAY and AB-AUDIT.
 Missing/incomplete mandatory evaluation or any surviving mutant fails the run.
 This phase does not run/modify the implementation, push, change GitHub settings
 or provision Azure.
+
+## Repository separation: current setup and production guidance
+
+### Why separation matters
+The implementation (`capability-registry`, branch `agent-boundary`) is developed by an
+autonomous coding agent. This repository defines the conditions under which Agent Boundary
+is considered safe. If the same agent could change both, it could, even unintentionally,
+weaken a security requirement and adjust the tests to match.
+
+> The coding agent may change how Agent Boundary works, but it must not be able to change
+> the conditions under which Agent Boundary is considered safe.
+
+### Current setup in this reference project (not technically enforced)
+- Both repositories are public under one personal account.
+- The coding agent runs in the owner's VS Code session and uses the owner's GitHub
+  credential, which has admin rights on both repositories.
+- Separation is **procedural**:
+  - Conformance runs use a pinned suite tag that only the owner moves.
+  - Conformance changes are reviewed before the tag is moved.
+  - Implementation prompts instruct the agent not to read, clone or modify this repository.
+- This protects against accidental changes, not against a deliberately misbehaving agent.
+  Nothing here should be read as proof that the coding agent *cannot* change the
+  security tests.
+
+### What a real setup should do
+1. **Give the coding agent its own identity.** Use a fine-grained token, GitHub App or
+   machine user with write access to the implementation repository only, no `Workflows`
+   permission, and no write access to this repository.
+2. **Isolate the agent's environment** so it cannot pick up a human's credentials. Use a
+   dev container, a Codespace or a dedicated runner. Verify this with real push probes:
+   a push to the implementation succeeds, while pushes to this repository and to workflow
+   files are rejected.
+3. **Run conformance under a separate gate identity** (for example a GitHub App) that the
+   coding agent cannot use, against an exact implementation commit SHA and a pinned
+   suite version.
+4. **Protect the result.** Only the gate identity may create `verified/*` refs, or promote
+   commits to a protected branch. Enforce this with rulesets, which requires a public repo,
+   GitHub Pro/Team or an organization.
+5. **Keep secrets away from untrusted code.** Live runs should be `workflow_dispatch` or
+   scheduled only, use a protected environment, pin actions to commit SHAs, use
+   least-privilege `permissions:`, and never use `pull_request_target`.
+6. **Defend against gaming, not just tampering.** Use black-box tests, no test controls
+   reachable in production builds, mutation testing, and live runs against the deployed
+   system. Credential separation does not stop an implementation that behaves
+   differently under test.
+7. **Change security requirements only through an explicit, reviewed process**
+   owned by people outside the implementation team.
+
+### Status
+| Control | Status |
+|---|---|
+| Pinned suite version | Procedural |
+| Separate coding-agent identity | Not in place (dev container prepared, unverified) |
+| Gate identity and protected `verified/*` refs | Not in place |
+| Black-box and mutation coverage | In progress, see `docs/reports/` |
 
 ## Run ordinary CI locally
 
@@ -27,37 +82,12 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m conformance.runner --profile local --output artifacts
 ```
 
-On Linux/macOS (including the Ubuntu CI runner):
-
-```bash
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install -e .
-python -m conformance.runner --schema-only
-python -m pytest -q --junitxml=artifacts/pytest.xml
-python -m conformance.runner --profile local --output artifacts
-```
-
-Both pytest and the runner execute the **full 86-case suite per mutant**, after
+Both pytest and the runner execute the **full 80-case suite per mutant**, after
 the healthy baseline passes. This includes deny-all, killed by authorized allow
 paths, as well as unsafe allow regressions. Servers bind ephemeral loopback ports
 and shut down. `artifacts/result.json` contains per-case/per-invariant results,
-every mutant's full matrix and killing case, plus five-family and **per-invariant**
-mutation coverage. Every one of the 29 invariants must detect a regression;
+every mutant's full matrix and killing case, plus five-family mutation coverage;
 `artifacts/report.md` is human-readable. Reports contain no bearer values.
-
-Binding cases first execute each alternative capability/version/scope/task/caller/
-argument set with its own lease. Only then must using the original lease fail.
-Retirement, unapproval and approval revocation are also tested after issuance.
-Replay models use narrow atomic store operations, not a global dispatch lock;
-deterministic racy-store mutants exercise both lease and assertion concurrency.
-Every egress case requires an independent per-canary/protocol liveness challenge
-and sensor capture before accepting an absence of sandbox traffic.
-
-The original **strict signing-outage policy is retained**: signing unavailability
-denies new issuance and execution of already-issued leases, even if a design could
-verify old signatures using cached public keys. This is a chosen requirement,
-not a claim that every safe architecture must use that policy.
 
 ## Two-build integration (future explicit authorization only)
 
@@ -103,13 +133,11 @@ ruleset evidence and the `verified/*` record format. No settings have been chang
 or verified in this phase. A foundation pass cannot authorize a verified ref.
 See the [threat model](docs/threat-model.md),
 [mutation matrix](docs/mutation-testing.md) and
-[historical Phase 2 report](docs/reports/02-coverage-and-traceability.md).
-The `phase-2-conformance` tag still identifies that original 80-case/20-mutant
-foundation; these review fixes do not move or recertify it.
+[Phase 2 report](docs/reports/02-coverage-and-traceability.md).
 
 ## Fixture-schema portability helper
 
-`conformance/catalog.py` generates six independent baseline synthetic records and an
+`conformance/catalog.py` generates six independent synthetic records and an
 injective logical-to-physical ID/scope/version/tool map. It may validate a
 separately obtained public schema snapshot:
 
@@ -124,5 +152,3 @@ Its `compatibility.json` explicitly records `runtime_conformance: not_evaluated`
 it can never satisfy the Gate. Public contract snapshots need independently
 recorded pushed-SHA provenance before being associated with a target. External
 schema references are not fetched. No implementation CLI is run in Phase 2.
-The separate `binding-v2` fixture's additional authorized identities are specified
-in the adapter contract, not generated by this baseline catalog helper.
